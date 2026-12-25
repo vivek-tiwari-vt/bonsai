@@ -11,7 +11,7 @@ use resources::Resources;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Error, Read};
+use std::io::{Error, ErrorKind, PipeReader, Read};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixDatagram;
@@ -50,22 +50,32 @@ fn wait_for_exit(event: &OwnedFd) -> bool {
     unsafe { libc::poll(&mut watch, 1, 20) >= 0 }
 }
 
-fn drain(repeat: u64) -> Result<(Stdio, Output, thread::JoinHandle<()>)> {
-    let (mut pipe, writer) = std::io::pipe()?;
-    let output = Output::default();
-    let copy = output.clone();
-    let handle = thread::Builder::new()
-        .stack_size(64 * 1024)
-        .spawn(move || {
-            let mut data = [0; 4096];
-            while let Ok(n) = pipe.read(&mut data) {
-                if n == 0 {
-                    break;
-                }
-                copy.lock().unwrap().push(&data[..n], repeat);
+fn drain(mut streams: [(PipeReader, Output); 2], repeat: u64) {
+    let mut watch = streams.each_ref().map(|(pipe, _)| libc::pollfd {
+        fd: pipe.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    });
+    let mut data = [0; 4096];
+    while watch.iter().any(|fd| fd.fd >= 0) {
+        // SAFETY: the reader owns both live pipes. Drain one chunk per ready
+        // descriptor so heavy stdout cannot starve stderr or its breaker.
+        if unsafe { libc::poll(watch.as_mut_ptr(), 2, -1) } < 0 {
+            if Error::last_os_error().kind() == ErrorKind::Interrupted {
+                continue;
             }
-        })?;
-    Ok((writer.into(), output, handle))
+            return;
+        }
+        for (fd, (pipe, output)) in watch.iter_mut().zip(&mut streams) {
+            if fd.revents != 0 {
+                match pipe.read(&mut data) {
+                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                    Ok(0) | Err(_) => fd.fd = -1,
+                    Ok(n) => output.lock().unwrap().push(&data[..n], repeat),
+                }
+            }
+        }
+    }
 }
 
 struct Job {
@@ -80,7 +90,7 @@ struct Job {
     profile: Option<Profile>,
     output: Output,
     error: Output,
-    readers: Vec<thread::JoinHandle<()>>,
+    reader: Option<thread::JoinHandle<()>>,
     idle: Duration,
     last: Instant,
     status: Option<ExitStatus>,
@@ -95,7 +105,11 @@ impl Job {
         }
         // agentd owns both pipes until it exits. The reader completion flag
         // avoids a waitpid syscall per active session on every monitor tick.
-        if self.readers.iter().all(thread::JoinHandle::is_finished) {
+        if self
+            .reader
+            .as_ref()
+            .is_none_or(thread::JoinHandle::is_finished)
+        {
             let _ = self.update();
             return;
         }
@@ -123,7 +137,7 @@ impl Job {
                 if let Some(profile) = &mut self.profile {
                     profile.finish();
                 }
-                for reader in self.readers.drain(..) {
+                if let Some(reader) = self.reader.take() {
                     let _ = reader.join();
                 }
             }
@@ -227,10 +241,15 @@ impl Job {
         resources: Resources,
         breaker: Breaker,
     ) -> Result<Self> {
-        // Allocate both readers before spawning. A thread or descriptor limit
+        // Allocate the reader before spawning. A thread or descriptor limit
         // must never leave a live process outside the registry.
-        let (stdout, output, a) = drain(breaker.repeat)?;
-        let (stderr, error, b) = drain(breaker.repeat)?;
+        let (out, stdout) = std::io::pipe()?;
+        let (err, stderr) = std::io::pipe()?;
+        let (output, error) = (Output::default(), Output::default());
+        let streams = [(out, output.clone()), (err, error.clone())];
+        let reader = thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn(move || drain(streams, breaker.repeat))?;
         let child = cmd.stdout(stdout).stderr(stderr).spawn()?;
         Ok(Self {
             retained: Arc::new(()),
@@ -242,7 +261,7 @@ impl Job {
             profile: None,
             output,
             error,
-            readers: vec![a, b],
+            reader: Some(reader),
             idle,
             last: Instant::now(),
             status: None,
@@ -354,7 +373,7 @@ fn full_registry_reaps_completed_jobs() {
     }
     for (id, job) in &jobs.jobs {
         assert!(job.status.unwrap().success());
-        assert!(job.readers.is_empty());
+        assert!(job.reader.is_none());
         assert_eq!(job.summary(*id)["stdout"], format!("{id}\n"));
     }
     let awaiting = jobs.jobs[&1].retained.clone();

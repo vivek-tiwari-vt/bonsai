@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Error, Read, Result, Write};
 use std::net::Shutdown;
-use std::os::unix::fs::PermissionsExt;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::Arc;
@@ -160,11 +161,64 @@ fn connection(output: UnixStream, registry: jobs::Registry) -> Result<()> {
     let timeout = Some(Duration::from_secs(120));
     output.set_read_timeout(timeout)?;
     output.set_write_timeout(timeout)?;
-    let mut input = BufReader::new(output.try_clone()?);
-    // Coalesce JSON fragments into socket writes while flushing each complete reply.
-    let mut output = io::BufWriter::new(output);
+    session(output.try_clone()?, output, registry, false)
+}
+
+// The external port is a character device, so socket timeouts do not apply.
+// Try the nonblocking operation first. Keep the same stall limit on partial frames.
+struct Port(fs::File);
+
+impl Port {
+    fn transfer(
+        &mut self,
+        events: i16,
+        mut op: impl FnMut(&mut fs::File) -> Result<usize>,
+    ) -> Result<usize> {
+        let mut poll = libc::pollfd {
+            fd: self.0.as_raw_fd(),
+            events,
+            revents: 0,
+        };
+        loop {
+            match op(&mut self.0) {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                other => return other,
+            }
+            // SAFETY: poll points to one initialized record for the owned file.
+            match unsafe { libc::poll(&mut poll, 1, 120000) } {
+                0 => return Err(io::ErrorKind::TimedOut.into()),
+                -1 => return Err(Error::last_os_error()),
+                _ if poll.revents & events == 0 => return Err(io::ErrorKind::BrokenPipe.into()),
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Read for Port {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        self.transfer(libc::POLLIN, |f| f.read(buf))
+    }
+}
+
+impl Write for Port {
+    fn write(&mut self, buf: &[u8]) -> Result<usize> {
+        self.transfer(libc::POLLOUT, |f| f.write(buf))
+    }
+    fn flush(&mut self) -> Result<()> {
+        self.0.flush()
+    }
+}
+
+fn session(
+    input: impl Read,
+    output: impl Write,
+    registry: jobs::Registry,
+    bridged: bool,
+) -> Result<()> {
+    let mut input = BufReader::with_capacity(16384, input);
+    let mut output = io::BufWriter::with_capacity(65536, output);
     let mut state = 0;
-    let bridged = Path::new("/dev/bonsai-mcp").exists();
     loop {
         // The sole bridge may be idle through a long model call. Only retry
         // while waiting for the first byte. Partial frames still time out.
@@ -241,6 +295,22 @@ fn serve(path: &Path) -> Result<()> {
     }
     let listener = listener?;
     jobs::start_monitor(&jobs);
+    if fs::exists("/dev/bonsai-mcp")? {
+        // Keep the root-only Unix listener for local operators. The external
+        // client no longer needs two relay threads and a socket round trip.
+        let port = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open("/dev/bonsai-mcp")?;
+        let registry = jobs.clone();
+        let input = Port(port.try_clone()?);
+        thread::Builder::new().spawn(move || {
+            let _ = session(input, Port(port), registry, true);
+            // A disconnected external client must never expose the root console.
+            std::process::exit(1);
+        })?;
+    }
     println!("AGENTOS_MCP_READY");
     fs::write(path.with_extension("ready"), b"")?;
     for accepted in listener.incoming() {

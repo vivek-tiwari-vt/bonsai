@@ -1,11 +1,12 @@
 //! One command per session. The guest operator owns the console and the limits.
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Error};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt, chown};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
-use std::process::{self, Command, Stdio};
+use std::process::{self, Command, ExitStatus};
 use std::{env, ptr};
 
 fn limit(name: &str, default: u64) -> io::Result<u64> {
@@ -18,6 +19,36 @@ fn limit(name: &str, default: u64) -> io::Result<u64> {
         Err(env::VarError::NotPresent) => Ok(default),
         Err(error) => Err(Error::other(error)),
     }
+}
+
+// Only used by the single-threaded, freshly exec'd session supervisor. Retain
+// the two-task cgroup (launcher and namespace init) without loading two ELFs.
+fn fork_wait(child: impl FnOnce() -> io::Result<i32>) -> io::Result<i32> {
+    // SAFETY: No other threads exist or hold library locks in this process.
+    let pid = unsafe { libc::fork() };
+    if pid < 0 {
+        return Err(Error::last_os_error());
+    }
+    if pid == 0 {
+        let code = child().unwrap_or_else(|e| {
+            eprintln!("agentd: {e}");
+            1
+        });
+        // SAFETY: A child must never run the supervisor's teardown.
+        unsafe { libc::_exit(code) };
+    }
+    let mut raw = 0;
+    // SAFETY: wait for this specific child with a valid status pointer.
+    while unsafe { libc::waitpid(pid, &mut raw, 0) } < 0 {
+        let error = Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+    let status = ExitStatus::from_raw(raw);
+    Ok(status
+        .code()
+        .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)))
 }
 
 fn execute(group: &Path) -> io::Result<i32> {
@@ -58,7 +89,7 @@ fn execute(group: &Path) -> io::Result<i32> {
             "usage: agentd run [--branch ID] [--desktop [--wayland]] [--egress] PROGRAM [ARG ...]",
         ));
     }
-    let (_lease, workspace) = cow_branch::session(branch.as_deref())?;
+    let (lease, workspace) = cow_branch::session(branch.as_deref())?;
     let memory = limit("AGENT_MEMORY_BYTES", 64 * 1024 * 1024)?;
     let pids = limit("AGENT_PIDS", 64)?;
     let quota = limit("AGENT_CPU_US", 50_000)?;
@@ -73,51 +104,34 @@ fn execute(group: &Path) -> io::Result<i32> {
     let procs = File::options()
         .write(true)
         .open(group.join("cgroup.procs"))?;
-    let mut child = Command::new("/bin/unshare");
-    child
-        .args([
-            "-m",
-            "-p",
-            "-i",
-            "-n",
-            "-f",
-            "--mount-proc",
-            "/sbin/agentd",
-            "turn",
-        ])
-        .args(args)
-        .env_clear()
-        .env("PATH", "/bin:/usr/bin")
-        .env("HOME", "/workspace")
-        .stdin(Stdio::null())
-        .current_dir(workspace);
-    if let Some(fd) = env::var_os("AGENT_SHARED_FD") {
-        child.env("AGENT_SHARED_FD", fd);
-    }
-    if allow_egress {
-        child.env("AGENTOS_EGRESS", "1");
-    }
-    if desktop {
-        child.env("AGENTOS_DESKTOP", "1");
-    }
-    if wayland {
-        child
-            .env("WAYLAND_DISPLAY", "wayland-0")
-            .env("XDG_RUNTIME_DIR", "/run/user");
-    }
-    // SAFETY: write is async-signal-safe. "0" moves the calling child before it can fork.
-    unsafe {
-        child.pre_exec(move || {
+    fork_wait(move || {
+        // The supervisor outside the cgroup keeps the shared lease until waitpid.
+        // SAFETY: both descriptors are live and "0" enrolls this launcher.
+        unsafe {
             if libc::write(procs.as_raw_fd(), b"0".as_ptr().cast(), 1) != 1 {
                 return Err(Error::last_os_error());
             }
-            Ok(())
-        });
-    }
-    let status = child.status()?;
-    Ok(status
-        .code()
-        .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)))
+        }
+        drop(procs);
+        drop(lease);
+        let null = File::open("/dev/null")?;
+        let namespaces =
+            libc::CLONE_NEWNS | libc::CLONE_NEWPID | libc::CLONE_NEWIPC | libc::CLONE_NEWNET;
+        // SAFETY: replace inherited stdin (possibly the metrics channel) and
+        // isolate the launcher before any mount changes or workload forks.
+        unsafe {
+            if libc::dup2(null.as_raw_fd(), 0) < 0 || libc::unshare(namespaces) < 0 {
+                return Err(Error::last_os_error());
+            }
+        }
+        drop(null);
+        super::mount_source(c"none", c"/", c"", libc::MS_REC | libc::MS_PRIVATE, c"")?;
+        env::set_current_dir(workspace)?;
+        fork_wait(move || {
+            turn(args, desktop, wayland, allow_egress)?;
+            Ok(0)
+        })
+    })
 }
 
 pub fn run() -> io::Result<i32> {
@@ -148,10 +162,10 @@ pub fn run() -> io::Result<i32> {
     result
 }
 
-fn private_desktop_runtime(flags: libc::c_ulong) -> io::Result<()> {
+fn private_desktop_runtime(flags: libc::c_ulong, wayland: bool) -> io::Result<()> {
     // Pin only the display socket before hiding /run. The desktop user's IPC,
     // D-Bus and semantic control sockets must never enter an app's namespace.
-    let display = if env::var_os("WAYLAND_DISPLAY").is_some() {
+    let display = if wayland {
         let path = if Path::new("/usr/bin/niri").exists() {
             c"/run/user/wayland-1"
         } else {
@@ -197,7 +211,12 @@ fn private_desktop_runtime(flags: libc::c_ulong) -> io::Result<()> {
     Ok(())
 }
 
-pub fn turn() -> io::Result<()> {
+fn turn(
+    mut args: impl Iterator<Item = OsString>,
+    desktop: bool,
+    wayland: bool,
+    allow_egress: bool,
+) -> io::Result<()> {
     if process::id() != 1 {
         return Err(Error::other("turn requires a new PID namespace"));
     }
@@ -206,9 +225,10 @@ pub fn turn() -> io::Result<()> {
     unsafe {
         libc::umask(0o022);
     }
-    let desktop = env::var_os("AGENTOS_DESKTOP").is_some();
     // sysfs binds its network view at mount time, before entering this namespace.
     let flags = libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
+    // Only the new namespace init can mount a procfs for its own PID namespace.
+    super::mount(c"/proc", c"proc", flags, c"")?;
     // Hide all sibling mounts and expose only the leased directory as /workspace.
     let private = libc::MS_NOSUID | libc::MS_NODEV;
     let destination = if desktop {
@@ -236,14 +256,14 @@ pub fn turn() -> io::Result<()> {
         std::os::unix::fs::chroot("/desktop")?;
         env::set_current_dir("/")?;
         super::mount(c"/proc", c"proc", flags, c"")?;
-        private_desktop_runtime(private | libc::MS_NOEXEC)?;
+        private_desktop_runtime(private | libc::MS_NOEXEC, wayland)?;
     }
     super::mount(c"/sys", c"sysfs", flags, c"")?;
     super::mount(c"/sys/fs/cgroup", c"cgroup2", flags, c"")?;
     super::mount(c"/tmp", c"tmpfs", private, c"mode=1777")?;
     env::set_current_dir("/workspace")?;
     let group = super::egress::GROUP;
-    let grants = usize::from(env::var_os("AGENTOS_EGRESS").is_some());
+    let grants = usize::from(allow_egress);
     // SAFETY: the single-threaded namespace init permanently drops guest root privileges.
     unsafe {
         if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
@@ -255,7 +275,6 @@ pub fn turn() -> io::Result<()> {
         }
     }
     super::guard::install()?;
-    let mut args = env::args_os().skip(2);
     let program = args.next().ok_or_else(|| Error::other("missing program"))?;
     if program == "--workspace" {
         // Handle the request only here, after dropping privileges and installing
@@ -273,6 +292,18 @@ pub fn turn() -> io::Result<()> {
         return Ok(());
     }
     let mut command = Command::new(program);
+    command.env_clear().env("HOME", "/workspace");
+    if allow_egress {
+        command.env("AGENTOS_EGRESS", "1");
+    }
+    if desktop {
+        command.env("AGENTOS_DESKTOP", "1");
+    }
+    if wayland {
+        command
+            .env("WAYLAND_DISPLAY", "wayland-0")
+            .env("XDG_RUNTIME_DIR", "/run/user");
+    }
     if let Ok(value) = env::var("AGENT_SHARED_FD") {
         let fd = value.parse::<i32>().map_err(Error::other)?;
         // The guard marks every extra descriptor close-on-exec. Restore only
@@ -291,9 +322,7 @@ pub fn turn() -> io::Result<()> {
                 return Err(Error::other("invalid shared context"));
             }
         }
-        command
-            .env_remove("AGENT_SHARED_FD")
-            .env("BONSAI_SHARED_PATH", format!("/proc/self/fd/{fd}"));
+        command.env("BONSAI_SHARED_PATH", format!("/proc/self/fd/{fd}"));
     }
     Err(command
         .env("PATH", mcp_sysbus::session_path())

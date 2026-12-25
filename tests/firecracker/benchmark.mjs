@@ -79,6 +79,7 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
     vm.stdout.on("data", data => {
       output += data;
       if (!restore) {
+        if (output.includes("AGENTOS_INIT_US=")) row.initMarkerMs ??= elapsed();
         if (output.includes(ready)) row.mcpMs ??= elapsed();
         if (output.includes(prompt)) row.shellMs ??= elapsed();
       }
@@ -105,6 +106,9 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
       row.ok = true;
     } else {
       await run("start", kernel, root);
+      // Record the host command completion separately from the guest markers.
+      // Under load the console may be serviced before the command exits.
+      row.startAckMs = elapsed();
       await wait(() => output.includes(prompt));
       if (!row.mcpMs || output.indexOf(ready) > output.indexOf(prompt)) throw Error("Missing MCP readiness");
       row.ok = row.shellMs < 100;

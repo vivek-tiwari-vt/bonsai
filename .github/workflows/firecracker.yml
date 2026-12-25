@@ -44,6 +44,8 @@ jobs:
             tests/verify-image.sh size
             tests/verify-image.sh deps
             target=$(rustc -vV | sed -n "s/^host: //p")
+            # The minimal guest build only links the freezer library.
+            RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked --target "$target" -p vm-freezer --bin vm-freezer
             cp "$CARGO_TARGET_DIR/$target/release/vm-freezer" build/vm-freezer
             wait "$kernel"
           '

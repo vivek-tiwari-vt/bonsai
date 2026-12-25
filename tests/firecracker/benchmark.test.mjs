@@ -15,7 +15,7 @@ test("cold and restore samples require console evidence", async () => {
       createServer(socket => socket.on("data", data => {
         state = data.toString();
         if (state === "start") {
-          if (process.argv[3].endsWith("cold2.sock")) process.stdout.write("AGENTOS_MCP_READY\\nagent");
+          if (process.argv[3].endsWith("cold2.sock")) process.stdout.write("AGENTOS_INIT_US=42\\nAGENTOS_MCP_READY\\nagent");
           setImmediate(() => process.stdout.write("agentos# "));
         }
         if (!announced) process.exit(4);
@@ -58,6 +58,8 @@ test("cold and restore samples require console evidence", async () => {
     assert.equal(rows[0].ok,false);
     assert.match(rows[0].error,/MCP readiness/);
     assert(rows[1].commandMs >= rows[1].shellMs && rows[1].shellMs >= rows[1].mcpMs);
+    assert(rows[1].mcpMs >= rows[1].initMarkerMs && rows[1].initMarkerMs >= rows[1].apiMs);
+    assert(rows[1].startAckMs >= rows[1].apiMs && rows[1].commandMs >= rows[1].startAckMs);
     assert.equal(rows[1].ok,rows[1].shellMs < 100);
     assert.equal(rows[1].memoryBytes,128*1024*1024);
     assert.equal(rows[2].ok,true);

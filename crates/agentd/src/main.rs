@@ -241,19 +241,9 @@ fn supervise() -> io::Result<()> {
         wait_ready(&mut broker, egress::SOCKET)?;
     }
     if fs::exists("/dev/bonsai-mcp")? {
-        let port = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open("/dev/bonsai-mcp")?;
-        let bridge = Command::new("/bin/mcp-sysbus")
-            .arg("--stdio")
-            .env_clear()
-            .stdin(port.try_clone()?)
-            .stdout(port)
-            .spawn()?;
-        // An external controller owns this VM. Never fall back to a root shell.
+        // The bus owns the port directly. Signal only after the broker is ready.
         println!("BONSAI_BRIDGE_READY");
-        reap_until(&bridge, &recorder, &bus)?;
+        reap_until(None, &recorder, &bus)?;
         return Err(Error::other("MCP bridge stopped"));
     }
     loop {
@@ -277,13 +267,13 @@ fn supervise() -> io::Result<()> {
             .current_dir("/workspace")
             .arg("-i")
             .spawn()?;
-        reap_until(&shell, &recorder, &bus)?;
+        reap_until(Some(&shell), &recorder, &bus)?;
     }
 }
 
 // PID 1 inherits orphaned grandchildren as well as its direct children.
 fn reap_until(
-    frontend: &process::Child,
+    frontend: Option<&process::Child>,
     recorder: &process::Child,
     bus: &process::Child,
 ) -> io::Result<()> {
@@ -299,7 +289,7 @@ fn reap_until(
             return Err(Error::other("kernel recorder stopped"));
         } else if pid as u32 == bus.id() {
             return Err(Error::other("MCP bus stopped"));
-        } else if pid as u32 == frontend.id() {
+        } else if frontend.is_some_and(|child| pid as u32 == child.id()) {
             return Ok(());
         }
     }
@@ -335,7 +325,6 @@ fn main() -> io::Result<()> {
         .and_then(|arg| arg.to_str())
     {
         Some("run") => process::exit(session::run()?),
-        Some("turn") => return session::turn(),
         Some("egress") => return egress::serve(),
         Some(_) => return Err(Error::other("usage: agentd run PROGRAM [ARG ...]")),
         None => {}

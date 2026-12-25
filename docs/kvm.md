@@ -4,6 +4,8 @@ Run on a dedicated ARM64 or x86_64 Linux machine with hardware virtualization, r
 
 Build the images as in the [project instructions](../README.md) on the same architecture. Start with a separate checkout for each architecture. The ARM64 guest uses `build/kernel`. For x86_64, the builder keeps the compressed QEMU kernel and also exports [the uncompressed ELF kernel](https://github.com/firecracker-microvm/firecracker/blob/main/docs/rootfs-and-kernel-setup.md) as `build/vmlinux`. Both Firecracker tests pick the matching file automatically.
 
+On x86_64, use Firecracker with ACPI support. The guest discovers VirtIO MMIO devices through ACPI, following [Firecracker's kernel guidance](https://github.com/firecracker-microvm/firecracker/blob/v1.18.0/docs/kernel-policy.md#booting-with-acpi-x86_64-only). Legacy command-line device registration caused a duplicate probe of the same MMIO region in the [v6 diagnostic VM](benchmarks/v6/kvm-51815216710/verification.txt). Both ARM64 and x86_64 microVM kernels now compile the trace event formatter for speed while retaining tracing and the size-optimized kernel defaults elsewhere.
+
 From the repository root, run the benchmark directly to avoid any extra image builds or VMM invocations.
 
 ```sh
@@ -43,9 +45,10 @@ Confirm the commit ID and machine details in the job log. Inspect `verification.
 
 ## Measurements
 
-The benchmark starts a new Firecracker process for each sample, measures monotonic wall time, waits for the default Firecracker log announcement `API server started` and confirms the socket exists and consumes serial data as it arrives. It performs no preparatory Firecracker launch, retries or periodic polling for readiness. Filesystem caches may remain warm. The report prints median, p95 and maximum values in that order for each field.
+The benchmark starts a new Firecracker process for each sample and measures monotonic wall time. It waits for the default Firecracker log announcement `API server started`, confirms the socket exists and consumes serial data as it arrives. It performs no preparatory Firecracker launch, retries or periodic polling for readiness. Filesystem caches may remain warm. The report prints median, p95 and maximum values in that order for each field.
 
 - `firecracker-cold` starts before staging a private read-only root copy. `diskMs` ends after staging. `apiMs` includes process creation through server readiness. `mcpMs` and `shellMs` include the host controller, machine configuration, kernel boot, MCP readiness and recovery prompt respectively. `commandMs` includes an isolated UID 1000 check, MCP socket verification and creation of a shell variable and workspace marker. A missing marker, failed check or prompt time at or above 100 ms fails the sample.
+- To diagnose slow boots, `startAckMs` records when the host observes the controller finish the start request. `initMarkerMs` records when the guest's PID 1 setup marker reaches the host. These use the same cold timer. Under contention the host may observe console data before the controller exits. The guest's `AGENTOS_INIT_US` field itself measures only the guest setup routine.
 - With `freshInstall: true`, `stagedMs` records the cumulative time after copying the VMM and kernel as well as the root. The same deadline applies.
 - The last cold VM is paused and snapshotted once after its checks. `snapshotMs` measures only pause and full snapshot creation. The harness validates both files and retains the same root backing file until all restores finish. A failed snapshot blocks the restore series.
 - `firecracker-restore` begins before launching another fresh VMM. `apiMs` includes private FIFO setup and server readiness and `loadedMs` measures through the controller's restore and resume response. The harness sends a command over the new serial FIFO. The returned marker and shell prompt establish `promptMs`. Then `commandMs` records the verified response, including the original in-memory shell variable, workspace data and a new isolated UID 1000 command. Restore samples verify correctness without applying the cold-boot gate.

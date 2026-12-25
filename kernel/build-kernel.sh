@@ -52,10 +52,10 @@ while read -r flag; do
     esac
 done < "$out/required.config"
 [ "$missing" = 0 ] || exit 1
-# ARM microVM boot waits for trace_eval_sync to finish formatting tracepoint
+# MicroVM boot waits for trace_eval_sync to finish formatting tracepoint
 # metadata. Optimize that object for speed and leave the rest optimized for size.
 set -- "$image"
-if [ "$arch" = arm64 ] && [ "$target" != build/workstation-kernel ]; then
+if [ "$target" != build/workstation-kernel ]; then
     set -- CFLAGS_trace_events.o=-O3 "$@"
 fi
 make -s -C "$src" -j"${JOBS:-4}" O="$out" "$@"
