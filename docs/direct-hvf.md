@@ -14,16 +14,35 @@ make verify-direct-hvf BOOT_RUNS=100
 
 The build uses a local ad hoc signature with the Hypervisor entitlement and
 [Hardened Runtime](https://developer.apple.com/documentation/security/hardened-runtime).
-The launcher loads and validates the guest images while creating the VM and
-interrupt controller. It joins the loader before mapping any guest RAM. An
+The loader thread reads the kernel while the main thread sets up the interrupt
+controller and fills the separate root disk and device tree regions. Both
+images must pass validation before the VM can access guest RAM. An
 identical rebuild preserves the installed file. The strict test uses APFS
 clones of the launcher, kernel and root with new paths on every attempt.
 The benchmark clock starts immediately before launching the host process.
-The separate `stageMs` value covers directory creation and cloning. Compilation
-and signing are outside both measurements. A new copy can share
+The separate `stageMs` value covers directory creation and cloning. The
+`endToEndMs` clock starts before staging and includes the test runner's
+startup and delivery of the shell-ready marker. It excludes the later
+memory probe. Compilation and signing are outside these measurements. A new copy can share
 cached data. A newly linked executable and a machine starting after power
 loss may have different latency. Check the raw attempts in
 `build/direct-boots.jsonl`, including any that miss the gate.
+
+To test a kernel and root update with the signed launcher already installed,
+use the following command. Every VM begins with fresh RAM. The full installer
+case uses `FRESH_INSTALL=1` and clones the executable as well.
+
+```sh
+ACCEL=hvf BONSAI_HVF="$PWD/build/direct-hvf" BONSAI_BOOT_TRACE=1 \
+  FRESH_INSTALL=images BOOT_RUNS=100 node tests/benchmarks/boot.mjs
+```
+
+The first VMM marker is observed by the host reader. It includes process
+creation, runtime startup and scheduling. [Apple's guidance on launch time](https://developer.apple.com/documentation/xcode/reducing-your-app-s-launch-time)
+describes work before entry into `main`. The marker cannot identify an individual
+cause. The local build uses system libraries and links libfdt statically.
+For public distribution, follow [Apple's Developer ID and notarization process](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/).
+The local timings do not predict the first launch of a downloaded notarized package.
 
 For a persistent executable and a fresh guest, run
 `ACCEL=hvf BONSAI_HVF=build/direct-hvf BONSAI_BOOT_TRACE=1 build/bench --strict`.

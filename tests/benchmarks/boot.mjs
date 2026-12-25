@@ -14,6 +14,8 @@ assert(Number.isInteger(interval) && interval >= 0 && interval <= 2147483647);
 // New paths, same signed binary. This cannot simulate a new link or host restart.
 const install = process.env.FRESH_INSTALL;
 const fixed = process.env.BONSAI_HVF;
+const copyVmm = process.env.VMM_COPY === "1";
+if (copyVmm) assert.equal(install,"1","VMM_COPY requires a fresh VMM");
 assert([undefined,"1","guest","images"].includes(install));
 if (install) assert(process.platform === "darwin" && (fixed || process.env.QEMU) && process.env.ACCEL === "hvf");
 for (let round = 1; round <= runs; round++) {
@@ -37,7 +39,8 @@ for (let round = 1; round <= runs; round++) {
       }
       if (install !== "guest") stage("KERNEL",process.env.KERNEL || (fixed ? "build/ram-kernel" : "build/kernel"));
       stage("ROOTFS_IMAGE",process.env.ROOTFS_IMAGE || "build/rootfs.squashfs");
-      // One native invocation preserves the signed executable and its metadata.
+      // Optional A/B trial. Only the signed executable gets an ordinary copy.
+      if (copyVmm) execFileSync("/bin/cp",[sources.shift(),dir]);
       execFileSync("/bin/cp",["-c",...sources,dir]);
     } catch (error) {
       rmSync(dir,{recursive:true,force:true});
@@ -55,6 +58,7 @@ for (let round = 1; round <= runs; round++) {
   proc.stderr.on("data", data => { diagnostic = (diagnostic + data).slice(-512); });
   const row = {kind:"strict", round, startedAt, stageMs};
   if (fixed) row.vmm = "fixed-hvf";
+  if (copyVmm) row.vmmCopy = true;
   if (install) row.freshInstall = install === "1" ? true : install;
   if (interval) row.intervalMs = interval;
   for await (const line of createInterface({input:proc.stdout})) {

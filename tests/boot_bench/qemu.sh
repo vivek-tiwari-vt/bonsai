@@ -61,7 +61,12 @@ bridge=
 if [ -n "${MCP_SOCKET:-}" ]; then
     bridge=bonsai.mcp=required
     case "$MCP_SOCKET" in *,*) echo 'Invalid socket path' >&2; exit 2 ;; esac
-    set -- "$@" -chardev "socket,id=control,path=$MCP_SOCKET" \
+    # The Node SDK can pass one connected, private socket directly to QEMU.
+    case "$MCP_SOCKET" in
+        @fd3) control=fd=3 ;;
+        *) control=path=$MCP_SOCKET ;;
+    esac
+    set -- "$@" -chardev "socket,id=control,$control" \
         -device virtserialport,bus=ports.0,nr=2,chardev=control,name=bonsai.mcp
 fi
 if [ -n "${EGRESS_SOCKET:-}" ]; then

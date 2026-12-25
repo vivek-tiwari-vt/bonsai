@@ -11,14 +11,23 @@ const runs = Number(process.env.BOOT_RUNS || 100);
 assert(Number.isInteger(runs) && runs > 0 && runs <= 100);
 assert(["1","2","4"].includes(cpus));
 const {client,transport,call} = guest({
-  MAX_JOBS:"128", GUEST_RAM:"2048M", VCPUS:cpus, BULK_QOS:qos,
+  MAX_JOBS:"128", GUEST_RAM:"2048M", VCPUS:cpus, ...(qos?{BULK_QOS:qos}:{}),
 });
 const jobs = [];
-async function sample() {
+async function sample(starting=false) {
   const rows = [];
+  const deadline = performance.now() + 5000;
   for (const id of jobs) {
-    const row = await call("sys.proc.inspect",{id});
-    assert(row.running && row.frozen === false && row.cpu_us > 0 && row.stdout === "ready\n");
+    // Under contention the supervisor can exist before its cgroup and stdout.
+    // Wait only before starting the boot timer. Never retry an actual attempt.
+    let row;
+    do {
+      row = await call("sys.proc.inspect",{id});
+      assert(row.running && row.frozen!==true, "Worker "+id+" stopped or froze");
+      if (row.frozen===false && row.cgroup && row.cpu_us>0 && row.stdout==="ready\n") break;
+      assert(starting && performance.now()<deadline, "Worker "+id+" not ready");
+      await delay(10);
+    } while (true);
     rows.push(row);
   }
   assert.equal(new Set(rows.map(r => r.cgroup)).size,128);
@@ -34,7 +43,7 @@ try {
     jobs.push(id);
   }
   await delay(500);
-  const before = await sample();
+  const before = await sample(true);
   const started = performance.now();
   const proc = spawn(process.execPath,["tests/benchmarks/boot.mjs"],{
     stdio:"inherit",env:{...process.env,GUEST_RAM:"128M",VCPUS:"1",BOOT_INTERVAL_MS:"0",BOOT_RUNS:String(runs)},
@@ -42,6 +51,7 @@ try {
   const [code] = await once(proc,"close");
   const elapsedMs = performance.now()-started;
   const after = await sample();
+  assert.deepEqual(after.map(j=>j.cgroup),before.map(j=>j.cgroup));
   const delta = after.map((job,i) => job.cpu_us-before[i].cpu_us);
   assert(delta.every(n => n > 0));
   console.log(JSON.stringify({kind:"sustained",cpus,qos:qos||"default",runs,

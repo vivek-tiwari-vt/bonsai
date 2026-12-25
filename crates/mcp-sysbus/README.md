@@ -88,6 +88,44 @@ arguments return protocol errors. A failed command returns a tool result with
   also requests [the focused application's editable text field](../../rootfs/desktop/README.md#read-and-edit-a-focused-gtk-field).
   This can return sensitive text. A `set_text` action replaces the entire field.
 
+## Direct Node SDK transport
+
+For disposable headless jobs, a trusted Node operator can connect the SDK
+straight to the guest's VirtIO port. QEMU inherits one connected socket.
+The client waits for the guest bridge to open before sending a frame. This
+path has no separate forwarding process or host socket pathname. It keeps
+the same guest supervisor, per-job isolation and internal audit recorder.
+Use the standard bridge for an external audit file, egress proxy, persistent
+workspace, model disk or desktop. The direct transport rejects those options.
+
+An example from the repository root with the MCP SDK installed in your
+application and a local ARM64 build uses the following imports.
+
+```js
+import {Client} from "@modelcontextprotocol/sdk/client/index.js";
+import * as codec from "@modelcontextprotocol/sdk/shared/stdio.js";
+import {directTransport} from "./tools/direct-mcp.mjs";
+
+const vm = directTransport(codec, {
+  QEMU: process.cwd()+"/build/qemu-small/qemu-system-aarch64",
+  ACCEL: "hvf",
+});
+const client = new Client({name:"bonsai-local",version:"1"});
+try {
+  await client.connect(vm);
+  console.log(await client.callTool({name:"sys.proc.run",arguments:{program:"/bin/true"}}));
+} finally {
+  await client.close();
+}
+```
+
+Only trusted operator code may choose the executable, kernel or image. Keep
+the client and socket out of untrusted agent code. The guest is terminated
+on close and has no writable disk to preserve. Run `make verify-external-mcp`
+to test both transports. To compare batches, use
+`DIRECT_SDK=1 REUSE_TRANSFER=1 CONTEXT_BATCHES=256 node tests/external_mcp/context.mjs`
+with the same exported `QEMU` and `ACCEL` settings.
+
 ## Compact desktop responses
 
 Use `sys.ui.get_tree` with `{"compact":true}` to reduce repeated schema and

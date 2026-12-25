@@ -190,6 +190,7 @@ tests/external_mcp/node_modules/.package-lock.json: tests/external_mcp/package-l
 
 verify-external-mcp: all tests/external_mcp/node_modules/.package-lock.json
 	ACCEL=$(ACCEL) node tests/external_mcp/verify.mjs
+	ACCEL=$(ACCEL) node tests/external_mcp/direct.mjs
 
 PROXY_MANIFEST = crates/secret-proxy/Cargo.toml
 .PHONY: broker

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {existsSync,readFileSync} from "node:fs";
 import {join} from "node:path";
-import {requireMitigations} from "../firecracker/host.mjs";
+import {checkGuest,requireMitigations} from "../firecracker/host.mjs";
 
 const directory = process.argv[2];
 assert(directory, "Usage: node tests/benchmarks/targets.mjs DIRECTORY [KVM_DIRECTORY]");
@@ -44,7 +44,8 @@ for (const [name,fresh,loaded] of [
   ["loaded",true,true],["repeat",true,true],["utility",true,true],
   ["root","guest",true],["images","images",true],
 ]) {
-  if (name==="images" && !existsSync(join(directory,"images.jsonl"))) continue;
+  if (name==="images" && !existsSync(join(directory,"images.jsonl")) &&
+      !rows("qemu").some(r=>Object.hasOwn(r,"endToEndMs"))) continue;
   const series = rows(name);
   if (loaded) {
     const pressure = series.pop();
@@ -62,25 +63,25 @@ for (const [name,fresh,loaded] of [
 }
 const base = rounds(rows("latency").filter(r=>r.kind==="rootfs"),30);
 check("base <2MiB",base.every(r=>r.imageBytes>0 && r.imageBytes<2**21),base[0].imageBytes);
-const command = median(rounds(rows("warm").filter(r=>r.kind==="warm" && r.name==="true"),100),"commandMs");
-check("isolated true median <0.5ms",command<0.5,command.toFixed(3));
-const scheduler = rows("scheduler");
-assert(scheduler.length===3 && scheduler.some(r=>r.kind==="reservations" && r.ok===true));
-for (const pause of [0,100]) {
-  const group = scheduler.find(r=>r.kind==="bulk" && r.pauseMs===pause);
-  assert(group?.vcpus===4 && group.jobs===128 && group.passes===50 && group.full===50 &&
-    group.rows.length===50 && group.rows.every(r=>r.changed===128));
-  // Match the scheduler's nearest-rank summaries, but gate on every call.
-  for (const key of ["roundtripMs","guestUs"]) {
-    const times = group.rows.map(r=>r[key]).sort((a,b)=>a-b);
-    assert(times.every(positive),"Invalid scheduler "+key);
-    assert.deepEqual(group[key],{p50:times[24],p95:times[47],max:times[49]});
+function schedule(name) {
+  const scheduler = rows(name);
+  assert(scheduler.length===3 && scheduler.some(r=>r.kind==="reservations" && r.ok===true));
+  for (const pause of [0,100]) {
+    const group = scheduler.find(r=>r.kind==="bulk" && r.pauseMs===pause);
+    assert(group?.vcpus===4 && group.jobs===128 && group.passes===50 && group.full===50 &&
+      group.rows.length===50 && group.rows.every(r=>r.changed===128));
+    // Match the scheduler's nearest-rank summaries, but gate on every call.
+    for (const key of ["roundtripMs","guestUs"]) {
+      const times = group.rows.map(r=>r[key]).sort((a,b)=>a-b);
+      assert(times.every(positive),"Invalid scheduler "+key);
+      assert.deepEqual(group[key],{p50:times[24],p95:times[47],max:times[49]});
+    }
+    const hits = group.rows.filter(r=>r.roundtripMs<5).length;
+    assert.equal(group.under5ms,hits);
+    const {p50,max} = group.roundtripMs;
+    check(name+" 128 quotas <5ms, pause "+pause+"ms",hits===50 && group.guestUs.max<5000,
+      hits+"/50, median "+p50.toFixed(3)+"ms, max "+max.toFixed(3)+"ms");
   }
-  const hits = group.rows.filter(r=>r.roundtripMs<5).length;
-  assert.equal(group.under5ms,hits);
-  const {p50,max} = group.roundtripMs;
-  check("128 quotas <5ms, pause "+pause+"ms",hits===50 && group.guestUs.max<5000,
-    hits+"/50, median "+p50.toFixed(3)+"ms, max "+max.toFixed(3)+"ms");
 }
 for (const [name,kinds,levels] of [
   ["stress",["shell","python","node","codex"],[8,16,32,64,96,128]],
@@ -99,14 +100,24 @@ for (const [name,kinds,levels] of [
   }).length;
   check(name+" batches",passed===batches.length,passed+"/"+batches.length);
 }
-for (const action of ["write","read"]) {
-  const small = rounds(rows("reuse").filter(r=>r.name==="batch-"+action),256);
-  assert(small.every(r=>r.reusable && r.bytes===32768));
-  const large = rounds(rows("transfer"),100);
-  assert(large.every(r=>r.bytes===122880));
-  for (const [size,p50] of [["32 KiB",median(small,"MiBps")],["120 KiB",median(large,action+"MiBps")]]) {
-    check(size+" "+action+" median >100 MiB/s",p50>100,p50.toFixed(2));
+function sdk(prefix) {
+  const command = median(rounds(rows(prefix+"warm").filter(r=>r.kind==="warm" && r.name==="true"),100),"commandMs");
+  check(prefix+"isolated true median <0.5ms",command<0.5,command.toFixed(3));
+  schedule(prefix+"scheduler");
+  for (const action of ["write","read"]) {
+    const small = rounds(rows(prefix+"reuse").filter(r=>r.name==="batch-"+action),256);
+    assert(small.every(r=>r.reusable && r.bytes===32768));
+    const large = rounds(rows(prefix+"transfer"),100);
+    assert(large.every(r=>r.bytes===122880));
+    for (const [size,p50] of [["32 KiB",median(small,"MiBps")],["120 KiB",median(large,action+"MiBps")]]) {
+      check(prefix+size+" "+action+" median >100 MiB/s",p50>100,p50.toFixed(2));
+    }
   }
+}
+sdk("");
+if (["warm","scheduler","repeat","reuse","transfer"].some(n=>existsSync(join(directory,"direct-"+n+".jsonl")))) {
+  sdk("direct-");
+  schedule("direct-repeat");
 }
 if (process.argv[3]) {
   const path = join(process.argv[3],"host.json");
@@ -115,6 +126,13 @@ if (process.argv[3]) {
     assert(["x64","arm64"].includes(arch) && ["hardware-kvm","no-virtualization-detected"].includes(mode));
     requireMitigations(arch,states,mode==="no-virtualization-detected");
     console.log("PASS KVM host CPU mitigations",arch,mode);
+    if (arch==="x64") {
+      const log=readFileSync(join(process.argv[3],"verification.txt"),"utf8");
+      if (/^GUEST_CPU /m.test(log) || existsSync(join(process.argv[3],"container.json"))) {
+        checkGuest(log);
+        check("KVM guest CPU verification",/^BONSAI_GUEST_CPU_OK$/m.test(log),"x64");
+      } else console.log("UNVERIFIED full KVM guest CPU report");
+    }
   } else {
     console.log("UNVERIFIED KVM host CPU mitigations (no host.json)");
   }

@@ -44,6 +44,16 @@ The pressure script requires Linux `taskset`, `getconf` and at least two allowed
 
 Use only synthetic, trusted fixtures here. The [v9 runner log](benchmarks/v9/kvm-51824214935/runner.txt) reported vulnerable CPU states in the hosting layer even with the inner guest's mitigation enabled. Check host and guest separately before deploying on dedicated hardware.
 
+The hosted job saves the runner's CPU reports in `host.json` before the build.
+The container checks them again before the benchmark. The x86 diagnostic VM
+emits `GUEST_CPU` lines in `verification.txt`. The suite checks those separately
+and requires `BONSAI_GUEST_CPU_OK`. A missing required report or a reported
+vulnerability fails the check, including an exposed SMT sibling. An unknown
+physical host state in a nested guest cannot establish the underlying host's
+health. Dedicated runs reject unknown host states too. Review firmware,
+microcode, kernel and isolation settings against the
+[Firecracker production host guide](https://github.com/firecracker-microvm/firecracker/blob/main/docs/prod-host-setup.md).
+
 The [manual workflow](../.github/workflows/firecracker.yml) builds the guest and runs Firecracker on a standard Ubuntu x86_64 runner. The test container has no network and runs as the runner user with all Linux capabilities dropped. It receives the KVM device and a read-only checkout. Only the results directory is writable on the host. No cloud credentials, tap devices, emulator fallback or persistent runner changes are required.
 
 ```sh
