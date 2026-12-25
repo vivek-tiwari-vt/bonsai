@@ -1,4 +1,4 @@
-//! Agent OS guest init. The serial console is a trusted recovery shell.
+//! Agent OS guest init. Only guests without an external MCP bridge open a recovery shell.
 mod egress;
 mod guard;
 mod session;
@@ -158,6 +158,13 @@ fn setup() -> io::Result<()> {
             std::os::unix::fs::symlink(port.file_name(), link)?;
         }
     }
+    if args
+        .split_ascii_whitespace()
+        .any(|arg| arg == "bonsai.mcp=required")
+        && !fs::exists("/dev/bonsai-mcp")?
+    {
+        return Err(Error::other("required MCP port missing"));
+    }
     cow_branch::init(persistent)?;
     // Bring up both links without loading and executing BusyBox twice on cold boot.
     let control = UnixDatagram::unbound()?;
@@ -226,23 +233,28 @@ fn supervise() -> io::Result<()> {
     // The socket can be visible before the monitor starts and before the
     // serial marker. Never let the recovery prompt overtake that marker.
     wait_ready(&mut bus, "/run/agentos/mcp.ready")?;
+    if fs::exists(egress::PORT)? {
+        let mut broker = Command::new("/sbin/agentd")
+            .arg("egress")
+            .env_clear()
+            .spawn()?;
+        wait_ready(&mut broker, egress::SOCKET)?;
+    }
     if fs::exists("/dev/bonsai-mcp")? {
         let port = fs::OpenOptions::new()
             .read(true)
             .write(true)
             .open("/dev/bonsai-mcp")?;
-        Command::new("/bin/mcp-sysbus")
+        let bridge = Command::new("/bin/mcp-sysbus")
             .arg("--stdio")
             .env_clear()
             .stdin(port.try_clone()?)
             .stdout(port)
             .spawn()?;
-    }
-    if fs::exists(egress::PORT)? {
-        Command::new("/sbin/agentd")
-            .arg("egress")
-            .env_clear()
-            .spawn()?;
+        // An external controller owns this VM. Never fall back to a root shell.
+        println!("BONSAI_BRIDGE_READY");
+        reap_until(&bridge, &recorder, &bus)?;
+        return Err(Error::other("MCP bridge stopped"));
     }
     loop {
         let mut command = Command::new("/bin/sh");
@@ -265,22 +277,30 @@ fn supervise() -> io::Result<()> {
             .current_dir("/workspace")
             .arg("-i")
             .spawn()?;
-        // PID 1 also inherits orphaned grandchildren. Reap them while the shell runs.
-        loop {
-            // SAFETY: wait accepts a null status pointer when the exit code is unused.
-            let pid = unsafe { libc::wait(ptr::null_mut()) };
-            if pid == -1 {
-                let error = Error::last_os_error();
-                if error.kind() != io::ErrorKind::Interrupted {
-                    return Err(error);
-                }
-            } else if pid as u32 == recorder.id() {
-                return Err(Error::other("kernel recorder stopped"));
-            } else if pid as u32 == bus.id() {
-                return Err(Error::other("MCP bus stopped"));
-            } else if pid as u32 == shell.id() {
-                break;
+        reap_until(&shell, &recorder, &bus)?;
+    }
+}
+
+// PID 1 inherits orphaned grandchildren as well as its direct children.
+fn reap_until(
+    frontend: &process::Child,
+    recorder: &process::Child,
+    bus: &process::Child,
+) -> io::Result<()> {
+    loop {
+        // SAFETY: wait accepts a null status pointer when the exit code is unused.
+        let pid = unsafe { libc::wait(ptr::null_mut()) };
+        if pid == -1 {
+            let error = Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
             }
+        } else if pid as u32 == recorder.id() {
+            return Err(Error::other("kernel recorder stopped"));
+        } else if pid as u32 == bus.id() {
+            return Err(Error::other("MCP bus stopped"));
+        } else if pid as u32 == frontend.id() {
+            return Ok(());
         }
     }
 }

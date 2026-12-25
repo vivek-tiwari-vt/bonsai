@@ -1,9 +1,12 @@
 //! Bounded session registry. Only agentd may start workloads.
 mod breaker;
 mod memory;
+mod pid;
+mod resources;
 use crate::{Result, number, optional, required};
 use breaker::{Breaker, Stream};
 use memory::{Budget, Profile};
+use resources::Resources;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -36,6 +39,8 @@ fn drain(mut pipe: impl Read + Send + 'static, repeat: u64) -> (Output, thread::
 struct Job {
     breaker: Breaker,
     child: Child,
+    leader: Option<u32>,
+    resources: Resources,
     budget: Budget,
     profile: Option<Profile>,
     output: Output,
@@ -100,13 +105,12 @@ impl Job {
     fn summary(&self, id: u64) -> Value {
         let group = vm_freezer::group(self.child.id());
         let live = self.status.is_none();
-        let mut fields = json!({
-            "id":id, "running":live,"exit_code":self.status.and_then(|s| s.code()),
-            "memory_request_bytes":self.budget.request, "memory_limit_bytes":self.budget.limit,
-            "stdout":String::from_utf8_lossy(&self.output.lock().unwrap().tail),
-            "stderr":String::from_utf8_lossy(&self.error.lock().unwrap().tail),
-            "freeze_error":self.freeze_error
-        });
+        let mut fields = self.limits(id);
+        fields["running"] = json!(live);
+        fields["exit_code"] = json!(self.status.and_then(|s| s.code()));
+        fields["stdout"] = json!(String::from_utf8_lossy(&self.output.lock().unwrap().tail));
+        fields["stderr"] = json!(String::from_utf8_lossy(&self.error.lock().unwrap().tail));
+        fields["freeze_error"] = json!(self.freeze_error);
         if let Some(reason) = self.breaker.reason {
             fields["breaker"] = json!(reason);
         }
@@ -156,6 +160,8 @@ impl Job {
             }
         }
         cmd.env_clear();
+        let resources = Resources::new(args)?;
+        resources.configure(&mut cmd);
         if let Some(p) = &mut profile {
             let (sender, receiver) = UnixDatagram::pair()?;
             receiver.set_nonblocking(true)?;
@@ -170,17 +176,25 @@ impl Job {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let mut job = Self::track(child, idle, budget, Breaker::new(args));
+        let mut job = Self::track(child, idle, budget, resources, Breaker::new(args));
         job.profile = profile;
         Ok(job)
     }
 
-    fn track(mut child: Child, idle: Duration, budget: Budget, breaker: Breaker) -> Self {
+    fn track(
+        mut child: Child,
+        idle: Duration,
+        budget: Budget,
+        resources: Resources,
+        breaker: Breaker,
+    ) -> Self {
         let (output, a) = drain(child.stdout.take().unwrap(), breaker.repeat);
         let (error, b) = drain(child.stderr.take().unwrap(), breaker.repeat);
         Self {
             breaker,
             child,
+            leader: None,
+            resources,
             budget,
             profile: None,
             output,
@@ -258,6 +272,7 @@ fn full_registry_reaps_completed_jobs() {
                 request: 8 * memory::MIB,
                 limit: 64 * memory::MIB,
             },
+            Resources::new(&Value::Null).unwrap(),
             Breaker::new(&Value::Null),
         );
         writeln!(job.child.stdin.as_mut().unwrap(), "{id}").unwrap();
@@ -321,6 +336,20 @@ pub fn start_monitor(jobs: &Registry) {
 }
 
 pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
+    if name == "sys.proc.list" {
+        let mut jobs = registry.lock().unwrap();
+        let mut live = Vec::new();
+        for (&id, job) in &mut jobs.jobs {
+            job.update()?;
+            if job.status.is_none() {
+                let mut row = job.limits(id);
+                row["pid"] = json!(job.pid());
+                row["frozen"] = json!(job.frozen);
+                live.push(row);
+            }
+        }
+        return Ok(json!({"jobs":live}));
+    }
     if matches!(name, "sys.proc.spawn" | "sys.proc.run" | "sys.proc.memory") {
         let synchronous = name.ends_with(".run");
         // Admission and registration share one lock across all MCP clients.
@@ -395,6 +424,7 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
             return Err(Error::other("job has exited"));
         }
         match name {
+            "sys.proc.resources" => job.resources.change(&group, args)?,
             "sys.proc.wake" | "sys.proc.freeze" => {
                 let freeze = name.ends_with(".freeze");
                 let tripped = job.breaker.reason.is_some();
@@ -438,6 +468,9 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
         }
     }
     let mut summary = job.summary(id);
+    if matches!(name, "sys.proc.inspect" | "sys.proc.resources") {
+        summary["pid"] = json!(job.pid());
+    }
     if let Some(us) = elapsed {
         summary["transition_us"] = json!(us);
     }

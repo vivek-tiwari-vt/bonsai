@@ -1,0 +1,89 @@
+Linux tests, including the dedicated 128-process check
+test egress::tests::translates_only_a_bounded_single_get ... ok
+test storage::malformed_catalog_is_never_reinitialized ... ok
+test diff::tests::summary_omits_contents_checks_same_size_and_reports_cutoff ... ok
+test workspace::tests::atomic_json_patch_and_escape_rejection ... ok
+test workspace::context::tests::batch_and_live_context_stay_in_tree ... ok
+test workspace::context::tests::batch_reopens_each_leaf_and_bounds_total_bytes ... ok
+test workspace::tests::indexed_search_tracks_changes_and_rejects_invalid_sources ... ok
+test workspace::tests::package_paths_cannot_escape_the_selected_workspace ... ok
+test jobs::memory::tests::bounds_reservations_even_if_charged_memory_is_reclaimable ... ok
+test jobs::job_limits_are_bounded ... ok
+test jobs::breaker::repeated_output_spans_reads_and_resets ... ok
+test jobs::memory::tests::charges_only_unconsumed_reservations_and_keeps_headroom ... ok
+test jobs::memory::tests::forecasts_pad_peaks_and_preserve_explicit_limits ... ok
+test jobs::pid::only_the_direct_namespace_init_matches ... ok
+test tests::bounded_framing ... ok
+test jobs::memory::tests::measures_guest_memory_in_bytes ... ok
+test tools::compact_keeps_task_after_input_changes ... ok
+test tests::published_socket_accepts_early_clients_and_rejects_replacement ... ok
+test tests::capability_grants_and_desktop_modes_are_typed ... ok
+test tests::live_socket_protocol ... ok
+test tests::observes_kernel_events_instead_of_requested_flag ... ok
+test tests::requires_pause_before_snapshot_and_reports_failure ... ok
+test timeline_refuses_stale_and_unsafe_snapshots_before_resume ... ok
+test branches_from_one_full_snapshot_or_reports_the_failed_stage ... ok
+test jobs::full_registry_reaps_completed_jobs ... ok
+Main guest checks
+build/rootfs.squashfs 2211840 bytes (limit 25000000)
+build/agentd 594240 bytes (limit 5000000)
+Static: /bin/agentctl
+Static: /bin/busybox
+Static: /bin/mcp-sysbus
+Static: /sbin/agentd
+Static: /sbin/flight-recorder
+shell_ready_ms=56.092 mcp_ready_ms=53.087 launch_to_init_done_ms=44.505 init_us=1106 guest_used_bytes=13312000 host_rss_kib=53536
+AGENTOS_BRANCH_OK
+shell_ready_ms=45.494 mcp_ready_ms=44.345 launch_to_init_done_ms=38.994 init_us=478 guest_used_bytes=13545472 host_rss_kib=30992
+test tests::invalid_policy_fails_at_startup ... ok
+test tests::expired_and_overbroad_grants_are_denied ... ok
+test tests::twelve_denials_over_one_serial_connection ... ok
+test tests::tls_injects_once_and_blocks_reflection_redirects_and_oversized_replies ... ok
+test preview_never_grants_authority_or_accepts_secrets ... ok
+BONSAI_GRANT_OK
+deliberate_overflow_drops=1579
+AGENTOS_SECURITY_OK
+shell_ready_ms=301.160 mcp_ready_ms=294.983 launch_to_init_done_ms=281.223 init_us=2408 guest_used_bytes=14774272 host_rss_kib=47264
+AGENTOS_MCP_OK
+shell_ready_ms=48.364 mcp_ready_ms=47.222 launch_to_init_done_ms=41.758 init_us=483 guest_used_bytes=13529088 host_rss_kib=55968
+{"tools":29,"branches":5,"spawnMs":0.6376659999999674,"frozenCpuDeltaUs":0,"wakeUs":1066}
+AGENTOS_MODELS_OK
+shell_ready_ms=113.894 mcp_ready_ms=111.108 launch_to_init_done_ms=105.410 init_us=573 guest_used_bytes=16617472 host_rss_kib=64480
+BONSAI_DESKTOP_ISOLATION_OK
+AGENTOS_GTK_EDITOR_OK
+BONSAI_BROWSER_ISOLATION_OK
+BONSAI_EDITOR_ISOLATION_OK
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=50.682 mcp_ready_ms=49.419 launch_to_init_done_ms=44.659 init_us=467 guest_used_bytes=18100224 host_rss_kib=69888
+BONSAI_IMAGE_GUARD_OK
+AGENTOS_COMPAT_OK
+shell_ready_ms=244.192 mcp_ready_ms=241.495 launch_to_init_done_ms=228.775 init_us=537 guest_used_bytes=18358272 host_rss_kib=69808
+{"tools":29,"branches":5,"spawnMs":0.6532079999997222,"frozenCpuDeltaUs":0,"wakeUs":65}
+{"crashRestarts":3,"sdkSync":true,"checkpoint":true,"pendingBranch":true,"promotion":true,"whiteout":true,"rollback":true,"exclusive":true,"refusedCorruptDisk":true}
+{"reservation":62914560,"frozenAvailable":27987968,"deniedWhileFrozen":2,"reclaimed":true}
+{"persisted":264,"verified":true}
+BONSAI_CONTEXT_OK
+{"winner":3,"elapsedMs":42.52950000000001,"isolatedChecks":true,"testEditsRejected":true,"rollback":true,"timeout":true,"noWinner":true,"regressionReproduced":true,"redundantEditSkipped":true,"baselineTimeout":true}
+BONSAI_INFERENCE_OK
+{"resumed":true,"staleDenied":true,"tamperDenied":true,"timeout":true,"branchesRemaining":0,"jobsRemaining":0}
+{"fullTokens":256,"compactTokens":84,"editorReadback":true}
+Earlier verification with HTTP, attachments and offline Codex
+BONSAI_ALL_DISKS_OK
+BONSAI_HTTP_OK
+{"version":"codex-cli 0.130.0","uid":"1000","help":true,"execHelp":true}
+Missing required MCP port, negative test
+Error: Custom { kind: Other, error: "required MCP port missing" }
+Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000100
+Final bridge and audit
+AGENTOS_MCP_READY
+BONSAI_BRIDGE_READY
+{"tools":29,"branches":5,"spawnMs":0.9764590000000339,"frozenCpuDeltaUs":0,"wakeUs":44}
+{"persisted":264,"verified":true}
+BONSAI_HVF_CONSOLE_OK
+Post-teardown change, integrated, persistence and quota checks
+{"idleBytes":134205440,"branchMs":1.3189170000000559,"allReadyMs":41.86149999999998,"overheadBytes":3366912,"discardMs":0.8197920000002341,"deniedBranch":3,"semanticTokens":256,"compactTokens":84,"semanticBytes":976,"receipt":"Total 42 credits"}
+{"tools":29,"branches":5,"spawnMs":0.6544589999998607,"frozenCpuDeltaUs":0,"wakeUs":115}
+{"crashRestarts":3,"sdkSync":true,"checkpoint":true,"pendingBranch":true,"promotion":true,"whiteout":true,"rollback":true,"exclusive":true,"refusedCorruptDisk":true}
+{"kind":"resources","unit":"millicores","low":150,"high":650,"before":{"lowPid":42,"highPid":50,"elapsedMs":1502.17575,"lowUsed":149,"highUsed":652},"after":{"lowPid":50,"highPid":42,"elapsedMs":1503.605209,"lowUsed":150,"highUsed":651},"weights":{"lowPid":128,"highPid":136,"elapsedMs":1505.70125,"lowUsed":200,"highUsed":797},"ok":true}

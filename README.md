@@ -4,7 +4,7 @@ Bonsai runs agent commands in disposable Linux workspaces. A static Rust init bo
 
 **Experimental software. Use a disposable VM with trusted operators.** Both the serial console and the MCP bridge grant operator control. The guest NIC is disconnected. No host directory is mounted in the guest. Workspaces and checkpoints vanish at power-off unless you attach a private workspace disk. Use a separate VM for each trust domain. The developer tools, model data, desktop and test harness are optional.
 
-[Benchmarks and methodology](docs/benchmarks/v6/README.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
+[Benchmarks and methodology](docs/benchmarks/v7/README.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
 
 ## Work with multiple agents
 
@@ -62,15 +62,19 @@ For RAM snapshots and parallel clones, use [Firecracker on ARM64 or x86_64 Linux
 
 ## Resource limits
 
-The default session limits are 64 MiB RAM, 64 processes and 50 ms CPU time per 100 ms period. Set positive integers on the supervisor command to change them.
+[Give each agent a separate CPU budget](docs/scheduling.md#set-a-budget-per-subagent) with `sys.proc.spawn`. Use `sys.proc.list` to find its job ID and guest PID. Change the CPU ceiling or weight live with `sys.proc.resources`. Setting `resources_locked:true` fixes both until exit. Every descendant shares the job's limits.
+
+The default session limits are 64 MiB RAM, 64 tasks and 50 ms CPU time per 100 ms period. The private operator console also supports launch-time limits.
 
 ```sh
-AGENT_MEMORY_BYTES=33554432 AGENT_PIDS=12 AGENT_CPU_US=30000 agentd run id
+AGENT_MEMORY_BYTES=33554432 AGENT_PIDS=12 AGENT_CPU_US=30000 AGENT_CPU_WEIGHT=200 agentd run id
 ```
 
 The supervisor clears the inherited environment, closes standard input for the command, and returns its exit status. The command runs as PID 1 in its own namespace. It must handle signals and reap any children it creates.
 
 ## Run an MCP client
+
+With the external MCP port attached, the current guest signals `BONSAI_BRIDGE_READY` and skips the privileged serial shell. Use a separate private console VM for interactive recovery. Rebuild older custom images to get this behavior.
 
 Use an edition 2024 Rust compiler, Node.js 22 or newer, npm, and host QEMU with matching guest architecture for accelerated checks. On Apple Silicon, set `ACCEL=hvf`. On Linux with hardware virtualization, set `ACCEL=kvm`. To use a custom QEMU executable, export its absolute path as `QEMU`. For a disposable shell on Apple Silicon with macOS 15+ and hardware GIC, see the [direct HVF launcher](docs/direct-hvf.md). It boots the same root with a RAM-disk kernel, no NIC and no host MCP bridge. The guest's privileged recovery shell prints `agentos#` on the serial console. The MCP service has its own earlier readiness marker. For desktop use, persistent workspaces and external agent clients, use QEMU.
 
@@ -142,6 +146,7 @@ Run the commands below with the selected host accelerator exported. `make verify
 | Command | Coverage |
 | --- | --- |
 | `make check` | Formatting, image and init size, static ELF inspection |
+| `make verify-resources` | Guest PID lookup, per-tree CPU caps, competing weights, live updates and policy locks |
 | `make verify-direct-hvf BOOT_RUNS=100` | Build the fixed one-vCPU Apple Silicon profile, launch each VM from three new files and enforce the same shell, isolation and memory checks |
 | `make verify-boot-ram BOOT_RUNS=5` | Host launch through MCP and prompt, 100 ms shell gate, <15 ms init, ≤30 MB headless guest usage, host RSS |
 | `make verify-boot-series BOOT_RUNS=100` | One fresh VM per attempt, strict time and memory checks, all samples in `build/boots.jsonl`. Any miss fails the series |

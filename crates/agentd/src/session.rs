@@ -65,6 +65,10 @@ fn execute(group: &Path) -> io::Result<i32> {
     fs::write(group.join("memory.max"), memory.to_string())?;
     fs::write(group.join("pids.max"), pids.to_string())?;
     fs::write(group.join("cpu.max"), format!("{quota} 100000"))?;
+    if env::var_os("AGENT_CPU_WEIGHT").is_some() {
+        let weight = limit("AGENT_CPU_WEIGHT", 100)?;
+        fs::write(group.join("cpu.weight"), weight.to_string())?;
+    }
 
     let procs = File::options()
         .write(true)
@@ -250,6 +254,21 @@ pub fn turn() -> io::Result<()> {
     super::guard::install()?;
     let mut args = env::args_os().skip(2);
     let program = args.next().ok_or_else(|| Error::other("missing program"))?;
+    if program == "--workspace" {
+        // Handle the request only here, after dropping privileges and installing
+        // seccomp. This avoids another exec and a package PATH scan per batch.
+        let (Some(name), Some(payload), None) = (args.next(), args.next(), args.next()) else {
+            return Err(Error::other("expected workspace tool and arguments"));
+        };
+        let name = name.to_str().ok_or_else(|| Error::other("invalid tool"))?;
+        let result = mcp_sysbus::workspace::run(
+            Path::new("/workspace"),
+            name,
+            &serde_json::from_slice(payload.as_encoded_bytes())?,
+        )?;
+        println!("{result}");
+        return Ok(());
+    }
     Err(Command::new(program)
         .env("PATH", mcp_sysbus::session_path())
         .args(args)

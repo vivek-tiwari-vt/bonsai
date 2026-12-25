@@ -7,7 +7,12 @@ const integrated = process.argv.includes("--integrated");
 const {client, transport, call} = guest(integrated ? {
   GUEST_RAM: process.env.GUEST_RAM, DESKTOP_IMAGE: process.env.DESKTOP_IMAGE,
   EGRESS_SOCKET: process.env.EGRESS_SOCKET,
-} : {});
+} : {}, "pipe");
+let consoleLog = "";
+transport.stderr.on("data", chunk => {
+  process.stderr.write(chunk);
+  consoleLog += chunk.toString();
+});
 try {
   await client.connect(transport, { timeout: 10000 });
   const { tools } = await client.listTools();
@@ -48,6 +53,8 @@ try {
   await call("sys.proc.stop", job);
   const { events } = await call("sys.flight.logs");
   assert(events.some(e => e.op === "exec"));
+  assert.match(consoleLog, /AGENTOS_MCP_READY\s+BONSAI_BRIDGE_READY/);
+  assert.doesNotMatch(consoleLog, /agentos# /);
   console.log(JSON.stringify({ tools: tools.length, branches: branches.length, spawnMs,
     frozenCpuDeltaUs: after.cpu_us - before.cpu_us, wakeUs: wake.transition_us }));
 } finally {

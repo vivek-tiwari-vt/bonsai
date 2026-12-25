@@ -71,6 +71,12 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
         json!({"snapshot":s}),
         &["snapshot"],
     );
+    let cpu = json!({"type":"integer","minimum":10,"maximum":4000,
+        "description":"CPU ceiling across the process tree. 1000 = one vCPU. Cannot exceed VM size."});
+    let weight = json!({"type":"integer","minimum":1,"maximum":10000,
+        "description":"Relative CPU share under contention, subject to the ceiling"});
+    let lock =
+        json!({"type":"boolean","description":"True permanently locks the job's CPU settings"});
     for (tool, desc) in [
         (
             "sys.proc.run",
@@ -85,6 +91,8 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
             tool,
             desc,
             json!({"program":s,"args":{"type":"array","items":s},"branch":s,"idle_ms":i,
+                   "cpu_millicores":cpu,"cpu_weight":weight,"resources_locked":lock,
+                   "pids_limit":{"type":"integer","minimum":2,"maximum":512,"description":"Maximum tasks including launcher and threads"},
                    "wall_ms":{"type":"integer","minimum":25,"maximum":86400000,"description":"Freeze on elapsed time, including idle time"},
                    "output_bytes":{"type":"integer","minimum":1,"description":"Freeze on combined stdout and stderr bytes"},
                    "repeat_lines":{"type":"integer","minimum":2,"description":"Freeze on consecutive identical nonempty lines of at most 1024 bytes on either stream"},
@@ -95,6 +103,18 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
             &["program"],
         );
     }
+    add(
+        "sys.proc.list",
+        "List live jobs with guest PIDs and budgets, without logs or wakeups",
+        json!({}),
+        &[],
+    );
+    add(
+        "sys.proc.resources",
+        "Set one CPU ceiling or weight and optionally lock, or lock alone. Use id and pid from sys.proc.list.",
+        json!({"id":i,"pid":i,"cpu_millicores":cpu,"cpu_weight":weight,"resources_locked":lock}),
+        &["id", "pid"],
+    );
     add(
         "sys.proc.memory",
         "Read guest RAM, reservations and admission capacity in bytes",
@@ -417,8 +437,7 @@ pub fn call(registry: &jobs::Registry, name: &str, args: &Value) -> Result<Value
             if let Some(id) = optional(args, "branch")? {
                 cmd.args(["--branch", id]);
             }
-            let output =
-                command(cmd.args(["/bin/mcp-sysbus", "--workspace", name, &args.to_string()]))?;
+            let output = command(cmd.args(["--workspace", name, &args.to_string()]))?;
             Ok(serde_json::from_str(&output)?)
         }
         _ => Err(Error::other("unsupported tool")),

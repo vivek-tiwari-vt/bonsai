@@ -1,5 +1,35 @@
 # Scheduling and automated branch selection
 
+## Set a budget per subagent
+
+Start each subagent with its own `sys.proc.spawn` or `sys.proc.run`. Bonsai places the launcher, the workload and its descendants in one [Linux cgroup](https://docs.kernel.org/6.12/admin-guide/cgroup-v2.html). A compiler that starts eight helpers shares the original budget with all eight. Two agents launched by the same shell share one budget. Use separate jobs for independent control.
+
+| Launch field | Default | Meaning |
+| --- | ---: | --- |
+| `cpu_millicores` | 500 | 10 to 1,000 per available vCPU, up to 4,000 total. 250 allows at most 25 ms of CPU time each 100 ms period across the process tree. |
+| `cpu_weight` | 100 | 1 through 10,000. Higher weights get a larger share when runnable peers compete. Idle peers use no share. |
+| `pids_limit` | 64 | 2 through 512 tasks, including the namespace launcher, the command and all threads. Leave room for helpers. |
+| `resources_locked` | false | True locks both CPU settings until exit. The operator can still freeze, wake and stop the job. |
+| `memory_limit_bytes` | 64 MiB or less | Hard RAM ceiling. See admission rules below. RAM and task ceilings are fixed at launch. |
+
+These are guest limits. CPU bandwidth can be used early in a period, so a short measurement may cross a period boundary. Weight allows borrowing unused capacity up to the ceiling. Neither control guarantees minimum CPU time on a busy host. They do not meter a remote model, its tokens or GPU use.
+
+For example, launch a background service using this argument to `sys.proc.spawn`. Replace the sleep command with the actual agent command in an image containing its executable.
+
+```json
+{"program":"/bin/sleep","args":["60"],"idle_ms":60000,"cpu_millicores":250,"cpu_weight":50,"pids_limit":16,"memory_limit_bytes":33554432}
+```
+
+Call `sys.proc.list` with `{}` for live jobs, without their logs. Match the returned job `id` to the value from spawn. `sys.proc.inspect` with that ID adds output, cumulative `cpu_us`, memory and freeze state. A starting job can have a null `pid` until its namespace exists. The PID is the workload leader as seen inside the outer guest. Within its private namespace the agent sees PID 1.
+
+To give job 7 with guest PID 42 up to 75% of a vCPU and fix its budget, send the following to `sys.proc.resources`. Substitute both IDs from the same live VM.
+
+```json
+{"id":7,"pid":42,"cpu_millicores":750,"resources_locked":true}
+```
+
+Supply one CPU field per update. You may set `resources_locked:true` on that call or send it alone with the IDs. A change writes just one cgroup file, then records the new policy and optional lock under the registry mutex. A stale or mismatched pair, an exited job, an unlock request or a second CPU field is rejected. Inspecting or updating a frozen service leaves it frozen and does not renew its idle lease. A locked policy can be replaced by starting a new job. Keep the MCP endpoint private. A trusted guest administrator retains control over Linux.
+
 ## Predict a repeated job's reservation
 
 On the trusted MCP connection, submit `sys.proc.run` or `sys.proc.spawn` with a stable workload label. For example, this call exercises a short command inside a private temporary directory.
@@ -63,5 +93,6 @@ After building the guest and installing the external MCP test dependencies, set 
 
 ```sh
 node tests/external_mcp/scheduling.mjs
+node tests/external_mcp/resources.mjs
 node tests/external_mcp/select.mjs
 ```

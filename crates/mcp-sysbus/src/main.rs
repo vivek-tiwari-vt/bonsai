@@ -1,7 +1,6 @@
 //! Root control plane. Newline-delimited JSON-RPC over a Unix socket or stdio relay.
 mod jobs;
 mod tools;
-use mcp_sysbus::workspace;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Error, Read, Result, Write};
@@ -137,19 +136,23 @@ fn respond(registry: &jobs::Registry, state: &mut u8, request: Value) -> Option<
                 return Some(error(id, -32602, "Invalid tool arguments"));
             }
             match tools::call(registry, name, args) {
-                // Structured clients can explicitly waive the duplicate text payload.
-                Ok(data) if params["_meta"]["bonsai.dev/structuredOnly"] == true => {
-                    json!({"content":[],"structuredContent":data,"isError":false})
-                }
                 Ok(data) => {
-                    json!({"content":[{"type":"text","text":data.to_string()}],"structuredContent":data,"isError":false})
+                    // Move large transfer payloads instead of cloning them into each envelope.
+                    let mut reply = json!({"content":[],"isError":false});
+                    if params["_meta"]["bonsai.dev/structuredOnly"] != true {
+                        reply["content"] = json!([{"type":"text","text":data.to_string()}]);
+                    }
+                    reply["structuredContent"] = data;
+                    reply
                 }
                 Err(e) => json!({"content":[{"type":"text","text":e.to_string()}],"isError":true}),
             }
         }
         _ => return Some(error(id, -32601, "Method not found")),
     };
-    Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
+    let mut reply = json!({"jsonrpc":"2.0","id":id});
+    reply["result"] = result;
+    Some(reply)
 }
 
 fn connection(output: UnixStream, registry: jobs::Registry) -> Result<()> {
@@ -160,7 +163,19 @@ fn connection(output: UnixStream, registry: jobs::Registry) -> Result<()> {
     // Coalesce JSON fragments into socket writes while flushing each complete reply.
     let mut output = io::BufWriter::new(output);
     let mut state = 0;
+    let bridged = Path::new("/dev/bonsai-mcp").exists();
     loop {
+        // The sole bridge may be idle through a long model call. Only retry
+        // while waiting for the first byte. Partial frames still time out.
+        if bridged && let Err(e) = input.fill_buf() {
+            if matches!(
+                e.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+            ) {
+                continue;
+            }
+            return Err(e);
+        }
         let bytes = frame(&mut input)?;
         if bytes.is_empty() {
             return Ok(());
@@ -232,13 +247,6 @@ fn main() -> Result<()> {
     match words.as_slice() {
         [] => serve(Path::new(SOCKET)),
         ["--stdio"] => relay(Path::new(SOCKET)),
-        ["--workspace", name, args] => {
-            println!(
-                "{}",
-                workspace::run(Path::new("/workspace"), name, &serde_json::from_str(args)?)?
-            );
-            Ok(())
-        }
         _ => Err(Error::other("usage: mcp-sysbus [--stdio]")),
     }
 }

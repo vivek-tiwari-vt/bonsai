@@ -110,6 +110,22 @@ async function batch(kind, count, round) {
       const extra = await client.callTool({name:"sys.proc.spawn", arguments:{program:"/bin/true"}});
       assert(extra.isError && extra.content[0].text.includes("too many active"));
       row.job129Rejected = true;
+      const listStart = performance.now();
+      const {jobs:live} = await call("sys.proc.list");
+      row.listMs = performance.now() - listStart;
+      assert.equal(new Set(live.map(j=>j.pid)).size, count);
+      assert(live.every(({id,pid},i)=>pid > 1 && active[i]?.id === id && active[i].pid === pid));
+      assert.equal(live.length,count);
+      // A different policy for every job. Confirm no update reached a sibling.
+      const base = Number(cpus)>1 ? 1000 : 500;
+      const changeStart = performance.now();
+      for (const [i,{id,pid}] of live.entries()) {
+        await call("sys.proc.resources",{id,pid,cpu_millicores:base+i,resources_locked:true});
+      }
+      row.rebudgetMs = performance.now() - changeStart;
+      const updated = (await call("sys.proc.list")).jobs;
+      assert.equal(updated.length,count);
+      assert(updated.every((j,i)=>j.id===live[i].id && j.cpu_millicores===base+i && j.resources_locked));
     }
     if (kind === "codex") {
       // All app servers completed local JSON-RPC requests. No model turn was submitted.

@@ -99,7 +99,7 @@ impl Scan<'_> {
         self.matches.push(item);
     }
 
-    fn file(&mut self, dir: &File, name: &CString, path: &str) -> Result<()> {
+    fn file(&mut self, dir: &File, name: String, path: &str, data: &mut Vec<u8>) -> Result<()> {
         if !path.contains(self.filter) {
             return Ok(());
         }
@@ -107,15 +107,16 @@ impl Scan<'_> {
             self.record(path, None);
             return Ok(());
         };
-        let file = open(dir, name, libc::O_RDONLY)?;
+        let file = open(dir, &CString::new(name)?, libc::O_RDONLY)?;
         let meta = file.metadata()?;
         if !meta.is_file() || meta.len() > PER_FILE {
             self.skipped += 1;
             return Ok(());
         }
-        let mut data = Vec::with_capacity(meta.len() as usize);
+        data.clear();
+        data.reserve(meta.len() as usize);
         file.take((BYTES - self.bytes).min(PER_FILE) + 1)
-            .read_to_end(&mut data)?;
+            .read_to_end(data)?;
         self.bytes += data.len() as u64;
         if self.bytes > BYTES {
             self.truncated = true;
@@ -125,7 +126,7 @@ impl Scan<'_> {
             self.skipped += 1;
             return Ok(());
         }
-        let Ok(text) = std::str::from_utf8(&data) else {
+        let Ok(text) = std::str::from_utf8(data) else {
             self.skipped += 1;
             return Ok(());
         };
@@ -143,7 +144,7 @@ impl Scan<'_> {
         Ok(())
     }
 
-    fn walk(&mut self, dir: File, prefix: &str, depth: usize) -> Result<()> {
+    fn walk(&mut self, dir: File, prefix: &str, depth: usize, data: &mut Vec<u8>) -> Result<()> {
         // Enumerate through the pinned descriptor. Never reopen a child by absolute path.
         let mut children = Vec::new();
         let mut more = false;
@@ -167,14 +168,20 @@ impl Scan<'_> {
             children.push((name, item.file_type()?));
         }
         children.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let mut path = prefix.to_owned();
         for (name, ty) in children {
-            let path = format!("{prefix}{name}");
-            let name = CString::new(name)?;
+            path.truncate(prefix.len());
+            path.push_str(&name);
             if ty.is_dir() && depth < 32 {
-                let child = open(&dir, &name, libc::O_DIRECTORY | libc::O_RDONLY)?;
-                self.walk(child, &format!("{path}/"), depth + 1)?;
+                let child = open(
+                    &dir,
+                    &CString::new(name)?,
+                    libc::O_DIRECTORY | libc::O_RDONLY,
+                )?;
+                path.push('/');
+                self.walk(child, &path, depth + 1, data)?;
             } else if ty.is_file() {
-                self.file(&dir, &name, &path)?;
+                self.file(&dir, name, &path, data)?;
             } else {
                 self.skipped += 1;
             }
@@ -219,11 +226,11 @@ pub(super) fn search(root: &Path, args: &Value) -> Result<Value> {
         bytes: 0,
         truncated: false,
     };
-    scan.walk(dir, &prefix, 0)?;
-    Ok(
-        json!({"matches":scan.matches,"entries":scan.entries,"skipped":scan.skipped,
-        "bytes_scanned":scan.bytes,"truncated":scan.truncated}),
-    )
+    scan.walk(dir, &prefix, 0, &mut Vec::new())?;
+    let mut result = json!({"entries":scan.entries,"skipped":scan.skipped,
+        "bytes_scanned":scan.bytes,"truncated":scan.truncated});
+    result["matches"] = Value::Array(scan.matches);
+    Ok(result)
 }
 
 #[cfg(test)]

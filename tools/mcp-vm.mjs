@@ -13,10 +13,20 @@ const directory = mkdtempSync("/tmp/bonsai-mcp-");
 const path = directory + "/control";
 let guest;
 let peer;
+let bridgeReady = false;
 function stop() {
+  if (guest && !guest.killed) {
+    guest.kill();
+    // Give disposable VMs a deadline shorter than the SDK's two-second grace
+    // period. A guest with a writable volume gets only the graceful signal.
+    if (!process.env.WORKSPACE_IMAGE && guest.killed) {
+      const deadline = setTimeout(() => guest.kill("SIGKILL"), 1000);
+      deadline.unref();
+      guest.once("exit", () => clearTimeout(deadline));
+    }
+  }
   peer?.destroy();
   server.close();
-  guest?.kill();
   process.stdin.destroy();
 }
 function close() {
@@ -29,6 +39,7 @@ const server = createServer((client) => {
   client.on("error", close);
   client.on("close", close);
   client.pipe(process.stdout);
+  if (bridgeReady) process.stdin.pipe(peer);
 });
 process.on("exit", () => {
   guest?.kill();
@@ -55,14 +66,17 @@ server.listen(path, () => {
     stdio: ["ignore", "pipe", "inherit"],
   });
   // VirtIO discards early host data while the guest port is still closed.
-  // PID 1 opens both endpoints before it starts the recovery shell.
+  // Only explicitly selected older images use the recovery shell as a fence.
   let consoleTail = "";
   function ready(chunk) {
-    consoleTail = (consoleTail + chunk.toString()).slice(-512);
-    if (consoleTail.includes("agentos# ")) {
+    consoleTail += chunk.toString();
+    if (consoleTail.includes("BONSAI_BRIDGE_READY") ||
+        (env.ROOTFS_IMAGE && consoleTail.includes("agentos# "))) {
       guest.stdout.off("data", ready);
-      process.stdin.pipe(peer);
+      bridgeReady = true;
+      if (peer) process.stdin.pipe(peer);
     }
+    consoleTail = consoleTail.slice(-512);
   }
   guest.stdout.on("data", ready);
   guest.stdout.pipe(process.stderr);

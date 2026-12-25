@@ -47,7 +47,9 @@ if [ -n "${AUDIT_SOCKET:-}" ]; then
     set -- "$@" -chardev "socket,id=audit,path=$AUDIT_SOCKET" \
         -device virtserialport,bus=ports.0,nr=3,chardev=audit,name=bonsai.audit
 fi
+bridge=
 if [ -n "${MCP_SOCKET:-}" ]; then
+    bridge=bonsai.mcp=required
     case "$MCP_SOCKET" in *,*) echo 'Invalid socket path' >&2; exit 2 ;; esac
     set -- "$@" -chardev "socket,id=control,path=$MCP_SOCKET" \
         -device virtserialport,bus=ports.0,nr=2,chardev=control,name=bonsai.mcp
@@ -113,9 +115,9 @@ case "${QEMU:-}:$bus" in
         # Interactive guests get user-initiated QoS. Bulk workers retain host policy.
         if [ "${VCPUS:-1}" = 1 ]; then export BONSAI_FOREGROUND=1; fi ;;
 esac
-# Deliberately leave the NIC disconnected. This is a root console.
+# Keep the NIC disconnected for both private console and MCP guests.
 exec "${QEMU:-$emulator}" -machine "$machine" -accel "$accel" -cpu "$cpu" -m "${GUEST_RAM:-128M}" -smp "${VCPUS:-1}" \
     -no-user-config -nodefaults -no-reboot -display none -serial "$serial" -nic none \
     -kernel "${KERNEL:-build/kernel}" -device "virtio-net-$bus" \
     "$@" \
-    -append "console=$console root=/dev/vda rootfstype=squashfs ro init=/sbin/agentd quiet panic=1 pty.legacy_count=0 bonsai.console=$mode bonsai.max_jobs=${MAX_JOBS:-8} $storage"
+    -append "console=$console root=/dev/vda rootfstype=squashfs ro init=/sbin/agentd quiet panic=1 pty.legacy_count=0 bonsai.console=$mode bonsai.max_jobs=${MAX_JOBS:-8} $bridge $storage"

@@ -56,6 +56,11 @@ arguments return protocol errors. A failed command returns a tool result with
   only to grant a specific job access to the host credential broker.
   `sys.proc.memory` returns guest total, available and used bytes plus
   `active_jobs`, `max_jobs` and `default_jobs_available`.
+- `sys.proc.list` returns live job IDs, guest PIDs and budgets without logs.
+  Launch with `cpu_millicores`, `cpu_weight`, `pids_limit` and optional
+  `resources_locked`. To change the ceiling or weight use `sys.proc.resources`
+  with both `id` and `pid`. A lock lasts for the job's lifetime. See the
+  [resource examples](../../docs/scheduling.md#set-a-budget-per-subagent).
 - `sys.flight.logs` reads up to 100 matching recent events within the last
   64 KiB of the kernel recorder's log. The cgroup ID can filter the results.
   `guest_dropped_events` is the latest sum of failed eBPF ring writes on
