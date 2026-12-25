@@ -14,9 +14,9 @@ make verify-direct-hvf BOOT_RUNS=100
 
 The build uses a local ad hoc signature with the Hypervisor entitlement and
 [Hardened Runtime](https://developer.apple.com/documentation/security/hardened-runtime).
-The loader thread reads the kernel while the main thread sets up the interrupt
-controller and fills the separate root disk and device tree regions. Both
-images must pass validation before the VM can access guest RAM. An
+The loader thread reads and validates both images and prepares the device
+tree while the main thread sets up the VM and interrupt controller. The
+main thread joins the loader before mapping guest RAM. An
 identical rebuild preserves the installed file. The strict test uses APFS
 clones of the launcher, kernel and root with new paths on every attempt.
 The benchmark clock starts immediately before launching the host process.

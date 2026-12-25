@@ -6,6 +6,7 @@ Firecracker API socket. It accepts the following forms.
 
 ```sh
 vm-freezer SOCKET start KERNEL ROOT
+vm-freezer SOCKET start-ram KERNEL ROOT
 vm-freezer SOCKET pause
 vm-freezer SOCKET resume
 vm-freezer SOCKET full STATE MEMORY
@@ -13,6 +14,10 @@ vm-freezer SOCKET diff STATE MEMORY
 vm-freezer SOCKET restore STATE MEMORY
 vm-freezer SOURCE branch ROOT STATE MEMORY TARGET [TARGET ...]
 ```
+
+The optional [RAM boot](../../docs/kvm.md#ram-root-experiment) uses a kernel
+with initial RAM disk support and a read-only SquashFS up to 4 MiB. Use
+`start` for branching and timeline operations that depend on a root drive.
 
 Use unique destination paths visible inside the Firecracker process. Snapshot
 creation pauses the VM and leaves it paused even on failure. Take the matching

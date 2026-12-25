@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import { auditStream } from "./audit.mjs";
 
 const qos = process.env.BULK_QOS;
-if (qos && (process.platform !== "darwin" || qos !== "utility")) {
-  throw Error("BULK_QOS supports utility on macOS only");
+if (qos && (process.platform !== "darwin" || !["utility","background"].includes(qos))) {
+  throw Error("BULK_QOS supports utility or background on macOS only");
 }
 const directory = mkdtempSync("/tmp/bonsai-mcp-");
 const path = directory + "/control";

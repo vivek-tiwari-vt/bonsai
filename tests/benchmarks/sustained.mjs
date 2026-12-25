@@ -10,6 +10,7 @@ const qos = process.env.BULK_QOS || "";
 const runs = Number(process.env.BOOT_RUNS || 100);
 assert(Number.isInteger(runs) && runs > 0 && runs <= 100);
 assert(["1","2","4"].includes(cpus));
+assert(["","utility","background"].includes(qos));
 const {client,transport,call} = guest({
   MAX_JOBS:"128", GUEST_RAM:"2048M", VCPUS:cpus, ...(qos?{BULK_QOS:qos}:{}),
 });

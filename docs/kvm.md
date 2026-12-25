@@ -51,6 +51,25 @@ node tests/benchmarks/report.mjs build/pressure.jsonl
 
 The pressure script requires Linux `taskset`, `getconf` and at least two allowed logical CPUs. It pins the benchmark and child processes to the first allowed CPU and confines 128 busy shell loops to the remaining CPUs for the whole cold and restore series. This tests a host with one CPU set aside for interactive launches. The final `firecracker-pressure` record includes CPU IDs, aggregate worker CPU time and minimum CPU time per loop. The run fails if any worker stops or makes no measurable progress. These are synthetic CPU loads. A passing pressure record verifies the load only. Check every cold and restore row for VM results.
 
+## RAM root experiment
+
+The hosted x86_64 suite also runs 100 fresh boots under pressure and 20
+restores with the same SquashFS delivered through Firecracker's
+[`initrd_path`](https://github.com/firecracker-microvm/firecracker/blob/v1.18.0/src/firecracker/swagger/firecracker.yaml).
+Use the Bonsai x86_64 kernel with RAM disk support and an immutable image
+up to 4 MiB. The controller uses `start-ram` and Linux mounts `/dev/ram0`
+read-only. Keep the default VirtIO root for disk-based cloning and rewind.
+
+```sh
+FC_RAM_ROOT=1 FRESH_INSTALL=1 sh tests/firecracker/pressure.sh > build/ram-pressure.jsonl
+node tests/benchmarks/report.mjs build/ram-pressure.jsonl
+```
+
+After each timed command the harness checks the mount type, read-only flag,
+device number, isolated PID 1, UID 1000 and a 12-process cgroup limit.
+Both cold boots and restores must record `ramRootVerified`. The separate
+CPU diagnostic and timeline probes still use the disk-backed VM.
+
 ## GitHub-hosted x86_64 run
 
 Use only synthetic, trusted fixtures here. The [v9 runner log](benchmarks/v9/kvm-51824214935/runner.txt) reported vulnerable CPU states in the hosting layer even with the inner guest's mitigation enabled. Check host and guest separately before deploying on dedicated hardware.

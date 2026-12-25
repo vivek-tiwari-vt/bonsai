@@ -5,10 +5,14 @@ prefix=${1:-build/pressure}
 export PRESSURE_TIMING=1
 mkdir -p "$(dirname "$prefix")"
 set -- node tests/external_mcp/stress.mjs
-if [ "${BULK_QOS:-}" = utility ]; then
+if [ -n "${BULK_QOS:-}" ]; then
+    case "$BULK_QOS" in
+        utility|background) ;;
+        *) echo 'Invalid BULK_QOS' >&2; exit 2 ;;
+    esac
     case $(uname -s) in
-        Darwin) set -- taskpolicy -c utility "$@" ;;
-        *) echo 'Utility QoS requires macOS' >&2; exit 2 ;;
+        Darwin) set -- /usr/sbin/taskpolicy -c "$BULK_QOS" "$@" ;;
+        *) echo 'Bulk QoS requires macOS' >&2; exit 2 ;;
     esac
 elif [ "${BULK_BACKGROUND:-0}" = 1 ]; then
     case $(uname -s) in

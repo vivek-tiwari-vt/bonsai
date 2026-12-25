@@ -24,24 +24,26 @@ function check(name,pass,value) {
   console.log(pass?"PASS":"MISS",name,value);
   if (!pass) process.exitCode=1;
 }
-function boots(name,samples,fresh) {
-  rounds(samples,100);
+function boots(name,samples,fresh,count=100) {
+  rounds(samples,count);
   assert(samples.every(r=>r.freshInstall===fresh),name);
   const ready = r=>r.ok===true && positive(r.shellMs) && r.shellMs<100 && positive(r.mcpMs) &&
     r.shellMs>=r.mcpMs && (r.kind==="strict"
       ? positive(r.initMs) && r.initMs<15 && positive(r.usedBytes) && r.usedBytes<=30_000_000
       : positive(r.commandMs) && r.commandMs>=r.shellMs);
   const hits = samples.filter(ready).length;
-  check(name+" <100ms",hits===100,hits+"/100");
+  check(name+" <100ms",hits===count,hits+"/"+count);
   if (samples[0].kind==="strict" && samples.some(r=>Object.hasOwn(r,"endToEndMs"))) {
     assert(samples.every(r=>positive(r.endToEndMs)),name+" incomplete endToEndMs");
     const total = samples.filter(r=>ready(r) && r.endToEndMs>=r.shellMs && r.endToEndMs<100).length;
-    check(name+" end to end <100ms",total===100,total+"/100");
+    check(name+" end to end <100ms",total===count,total+"/"+count);
   }
 }
 const nativeStage=existsSync(join(directory,"ordinary.jsonl")) ||
   existsSync(join(directory,"ordinary2.jsonl")) || rows("fresh").some(r=>Object.hasOwn(r,"stagedFiles"));
+const extended=["first","background","background2"].some(n=>existsSync(join(directory,n+".jsonl")));
 for (const [name,fresh,loaded] of [
+  ...(extended ? [["first",true],["background",true,true],["background2",true,true]] : []),
   ["qemu"],["qloaded",true,true],["installed"],["fresh",true],
   ...(nativeStage ? [["ordinary",true,true],["ordinary2",true,true]] : []),
   ["loaded",true,true],["repeat",true,true],["utility",true,true],
@@ -54,7 +56,7 @@ for (const [name,fresh,loaded] of [
     const pressure = series.pop();
     assert(pressure.kind==="sustained" && pressure.count===128 && positive(pressure.minCpuUs) &&
       pressure.ok===true && pressure.runs===100 && pressure.cpus==="4" &&
-      pressure.qos===(name==="utility"?"utility":"default"),name);
+      pressure.qos===(name.startsWith("background")?"background":name==="utility"?"utility":"default"),name);
   }
   const qemu = name==="qemu" || name==="qloaded";
   assert(series.every(r=>r.kind==="strict" && r.vmm===(qemu?undefined:"fixed-hvf")),name);
@@ -69,7 +71,7 @@ for (const [name,fresh,loaded] of [
         r.vmmInitMs<=r.shellMs,name+" VMM entry timing");
     }
   }
-  boots(name,series,fresh);
+  boots(name,series,fresh,name==="first"?5:100);
   if (name==="qemu") {
     const p50 = median(series,"shellMs");
     check("QEMU shell median <30ms",p50<30,p50.toFixed(3));
@@ -160,6 +162,7 @@ if (nativeStage) {
 }
 if (process.argv[3]) {
   const path = join(process.argv[3],"host.json");
+  const names = ["boots","fresh","pressure"];
   if (existsSync(path)) {
     const {arch,mode,states} = JSON.parse(readFileSync(path,"utf8"));
     assert(["x64","arm64"].includes(arch) && ["hardware-kvm","no-virtualization-detected"].includes(mode));
@@ -176,6 +179,9 @@ if (process.argv[3]) {
       assert(/^BONSAI_TIMELINE_OK$/m.test(log) && /^BONSAI_FIRECRACKER_OK$/m.test(log),"missing isolation checks");
     }
     if (arch==="x64") {
+      if ((extended && mode==="hardware-kvm") || existsSync(join(process.argv[3],"ram-pressure.jsonl"))) {
+        names.push("ram-pressure");
+      }
       const log=readFileSync(join(process.argv[3],"verification.txt"),"utf8");
       if (nativeStage || /^GUEST_CPU /m.test(log) || existsSync(join(process.argv[3],"container.json"))) {
         checkGuest(log);
@@ -186,13 +192,15 @@ if (process.argv[3]) {
     assert(!nativeStage,"Missing KVM host evidence");
     console.log("UNVERIFIED KVM host CPU mitigations (no host.json)");
   }
-  for (const name of ["boots","fresh","pressure"]) {
+  for (const name of names) {
     const series = rows(name,process.argv[3]);
-    if (name==="pressure") {
+    if (name.endsWith("pressure")) {
       const load = series.pop();
       assert(load.kind==="firecracker-pressure" && load.ok===true && load.count===128 && positive(load.minCpuMs));
     }
     assert.equal(series.length,120);
+    const ram = name==="ram-pressure" ? true : undefined;
+    assert(series.every(r=>r.ramRoot===ram && r.ramRootVerified===ram),"invalid KVM root evidence");
     const cold=series.filter(r=>r.kind==="firecracker-cold");
     if (nativeStage) assert(cold.every(r=>positive(r.diskMs) &&
       (name==="boots" ? r.stagedMs===undefined : r.stagedMs>=r.diskMs && r.apiMs>=r.stagedMs) &&

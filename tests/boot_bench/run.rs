@@ -1,5 +1,5 @@
 //! Cold boot benchmark. Compile on the machine that runs the VMM.
-use std::io::{BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -38,15 +38,25 @@ fn host_rss(pid: u32) -> Result<u64> {
 fn probe(vm: &mut Child, start: Instant) -> Result<()> {
     let spawned = start.elapsed();
     let mut input = vm.stdin.take().unwrap();
-    let output = vm.stdout.take().unwrap();
-    let (send, receive) = mpsc::channel();
+    let mut output = vm.stdout.take().unwrap();
+    let (send, receive) = mpsc::sync_channel(8);
     thread::spawn(move || {
-        for byte in BufReader::new(output).bytes() {
-            if send.send(byte).is_err() {
-                break;
+        let mut buf = [0; 4096];
+        loop {
+            let chunk = match output.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => Ok(buf[..n].to_vec()),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => Err(e),
+            };
+            let failed = chunk.is_err();
+            if send.send(chunk).is_err() || failed {
+                return;
             }
         }
     });
+    // A single read may contain multiple phase markers, including the prompt.
+    let mut pending = Vec::new().into_iter();
     let mut log = Vec::new();
     let limit = if env::args().any(|arg| arg == "--wine") {
         120
@@ -57,16 +67,20 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
         let offset = log.len();
         let deadline = start + Duration::from_secs(limit);
         while !log[offset..].ends_with(marker) {
-            let byte = receive
-                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .map_err(|err| {
-                    format!(
-                        "{err} awaiting {:?} after {} bytes (+{} in this phase)",
-                        String::from_utf8_lossy(marker),
-                        offset,
-                        log.len() - offset
-                    )
-                })??;
+            if pending.len() == 0 {
+                pending = receive
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .map_err(|err| {
+                        format!(
+                            "{err} awaiting {:?} after {} bytes (+{} in this phase)",
+                            String::from_utf8_lossy(marker),
+                            offset,
+                            log.len() - offset
+                        )
+                    })??
+                    .into_iter();
+            }
+            let byte = pending.next().unwrap();
             log.push(byte);
             if byte == b'\n' {
                 let line = log[..log.len() - 1].rsplit(|&b| b == b'\n').next().unwrap();
@@ -289,6 +303,7 @@ fn fixed_qemu() -> Option<Command> {
 
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
+    fn pthread_set_qos_class_self_np(class: u32, relative_priority: i32) -> i32;
     fn clock_gettime_nsec_np(clock: u32) -> u64;
     fn copyfile(src: *const i8, dst: *const i8, state: *mut std::ffi::c_void, flags: u32) -> i32;
 }
@@ -382,6 +397,15 @@ fn boot() -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    #[cfg(target_os = "macos")]
+    if env::var("ACCEL").as_deref() == Ok("hvf") {
+        // Match the foreground VMM's user-initiated QoS during staging and launch.
+        // SAFETY: Darwin sys/qos.h, QOS_CLASS_USER_INITIATED with default priority.
+        let status = unsafe { pthread_set_qos_class_self_np(0x19, 0) };
+        if status != 0 {
+            return Err(std::io::Error::from_raw_os_error(status).into());
+        }
+    }
     let runs = env::var("BOOT_RUNS")
         .unwrap_or_else(|_| "1".into())
         .parse::<u32>()?;
