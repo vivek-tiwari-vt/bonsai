@@ -24,8 +24,7 @@ pub(super) fn leader(group: &Path) -> Result<u32> {
         .and_then(|s| s.to_str())
         .ok_or_else(|| Error::other("invalid job cgroup"))?;
     let members = BufReader::new(File::open(group.join("cgroup.procs"))?);
-    // Bound the scan even if tasks churn during the read. The launcher and
-    // descendants share the cgroup, but only the workload is namespace PID 1.
+    // Bound the scan even if descendants churn. Only the workload is PID 1.
     for line in members.lines().take(512) {
         let pid = line?.parse::<u32>().map_err(Error::other)?;
         let Ok(status) = fs::read(format!("/proc/{pid}/status")) else {

@@ -56,6 +56,7 @@ verify-firecracker-nested: all
 	$(RUN) tests/firecracker/nested.sh
 
 verify-firecracker: all
+	node tests/firecracker/host.mjs
 	$(HOST_CARGO) build --locked --release -p vm-freezer
 	VM_FREEZER=build/host-target/release/vm-freezer tests/firecracker/run.sh
 

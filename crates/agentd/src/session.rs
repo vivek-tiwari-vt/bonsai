@@ -21,9 +21,14 @@ fn limit(name: &str, default: u64) -> io::Result<u64> {
     }
 }
 
-// Only used by the single-threaded, freshly exec'd session supervisor. Retain
-// the two-task cgroup (launcher and namespace init) without loading two ELFs.
+// Only used by the single-threaded, freshly exec'd session supervisor.
 fn fork_wait(child: impl FnOnce() -> io::Result<i32>) -> io::Result<i32> {
+    // CLONE_NEWPID applies to the next child. Keep this supervisor outside
+    // the namespace and let its direct child become PID 1 without a relay.
+    // SAFETY: No other threads or children exist in this supervisor.
+    if unsafe { libc::unshare(libc::CLONE_NEWPID) } < 0 {
+        return Err(Error::last_os_error());
+    }
     // SAFETY: No other threads exist or hold library locks in this process.
     let pid = unsafe { libc::fork() };
     if pid < 0 {
@@ -106,7 +111,7 @@ fn execute(group: &Path) -> io::Result<i32> {
         .open(group.join("cgroup.procs"))?;
     fork_wait(move || {
         // The supervisor outside the cgroup keeps the shared lease until waitpid.
-        // SAFETY: both descriptors are live and "0" enrolls this launcher.
+        // SAFETY: both descriptors are live and "0" enrolls this child.
         unsafe {
             if libc::write(procs.as_raw_fd(), b"0".as_ptr().cast(), 1) != 1 {
                 return Err(Error::last_os_error());
@@ -115,8 +120,7 @@ fn execute(group: &Path) -> io::Result<i32> {
         drop(procs);
         drop(lease);
         let null = File::open("/dev/null")?;
-        let namespaces =
-            libc::CLONE_NEWNS | libc::CLONE_NEWPID | libc::CLONE_NEWIPC | libc::CLONE_NEWNET;
+        let namespaces = libc::CLONE_NEWNS | libc::CLONE_NEWIPC | libc::CLONE_NEWNET;
         // SAFETY: replace inherited stdin (possibly the metrics channel) and
         // isolate the launcher before any mount changes or workload forks.
         unsafe {
@@ -127,10 +131,8 @@ fn execute(group: &Path) -> io::Result<i32> {
         drop(null);
         super::mount_source(c"none", c"/", c"", libc::MS_REC | libc::MS_PRIVATE, c"")?;
         env::set_current_dir(workspace)?;
-        fork_wait(move || {
-            turn(args, desktop, wayland, allow_egress)?;
-            Ok(0)
-        })
+        turn(args, desktop, wayland, allow_egress)?;
+        Ok(0)
     })
 }
 

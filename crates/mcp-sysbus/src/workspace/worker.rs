@@ -54,7 +54,21 @@ fn pack(name: &str, value: &Value) -> Option<Vec<u8>> {
     if name.is_empty() && size > 40 * 1024 {
         return None;
     }
-    let mut bytes = Vec::with_capacity(5 + items.len() * 2 + size);
+    // Reserve the common unescaped paths too, avoiding a full frame copy
+    // when the writer appends the first byte of the JSON array.
+    let paths_size = if name.is_empty() {
+        0
+    } else {
+        let paths = value["paths"].as_array()?;
+        if paths.len() != items.len() {
+            return None;
+        }
+        1 + paths
+            .iter()
+            .map(|p| p.as_str().map_or(0, str::len) + 3)
+            .sum::<usize>()
+    };
+    let mut bytes = Vec::with_capacity(5 + items.len() * 2 + size + paths_size);
     bytes.extend_from_slice(&[0, 0, 0, 0, items.len() as u8]);
     for item in items {
         let text = item.as_str()?.as_bytes();

@@ -21,6 +21,10 @@ jobs:
           git fetch --depth=1 --no-tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Reject unsafe host CPU states before building or booting
+        run: |
+          mkdir results
+          node tests/firecracker/host.mjs > results/host.json
       - name: Build the isolated test environment
         run: |
           (cat Containerfile; echo 'RUN apk add --no-cache firecracker nodejs elfutils-dev util-linux-misc') | docker build -t bonsai-kvm -
@@ -59,7 +63,6 @@ jobs:
           key: ${{ steps.images.outputs.cache-primary-key }}
       - name: Cold boot, restore, isolation and rewind
         run: |
-          mkdir results
           set -o pipefail
           docker run --rm --network none --device /dev/kvm --cap-drop ALL \
             --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /dev/kvm)" \

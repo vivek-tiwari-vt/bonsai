@@ -58,10 +58,27 @@ set -- "$image"
 if [ "$target" != build/workstation-kernel ]; then
     set -- CFLAGS_trace_events.o=-O3 "$@"
 fi
+if [ "$arch" = x86 ] && [ "$target" = build/kernel ]; then
+    # Call-depth tracking decodes and patches call sites during early boot.
+    # Use the kernel's speed setting for that path without changing mitigation policy.
+    set -- CFLAGS_callthunks.o=-O2 CFLAGS_alternative.o=-O2 CFLAGS_insn.o=-O2 "$@"
+fi
 make -s -C "$src" -j"${JOBS:-4}" O="$out" "$@"
 # Preserve bzImage for QEMU and expose the uncompressed ELF to Firecracker.
 if [ "$arch" = x86 ] && [ "$target" = build/kernel ]; then
-    cp "$out/vmlinux" build/vmlinux.tmp
+    # Keep link symbols in the cache for diagnostics, outside the deployed image.
+    objcopy --strip-unneeded "$out/vmlinux" build/vmlinux.tmp
+    layout() {
+        LC_ALL=C readelf -lW "$1" | awk '
+            /^Entry point/ { print }
+            $1 == "LOAD" || $1 == "NOTE" { print }
+            $1 == "LOAD" { loaded++ }
+            END { if (!loaded) exit 1 }'
+    }
+    original=$(layout "$out/vmlinux")
+    stripped=$(layout build/vmlinux.tmp)
+    [ "$original" = "$stripped" ] || { echo 'Changed kernel ELF layout' >&2; exit 1; }
+    wc -c "$out/vmlinux" build/vmlinux.tmp
     mv build/vmlinux.tmp build/vmlinux
 fi
 cp "$out/arch/$arch/boot/$image" "$target.tmp"

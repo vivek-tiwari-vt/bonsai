@@ -30,15 +30,19 @@ fn distribute(loans: &mut [Loan], mut remaining: u64) {
 }
 
 impl Jobs {
-    pub(super) fn tick(&mut self, now: Instant) {
+    pub(super) fn tick(&mut self, now: Instant, samples: Vec<(u64, u32, Option<u64>)>) {
         let mut active = false;
-        for job in self.jobs.values_mut() {
+        for (id, supervisor, usage) in samples {
+            // A job can exit and its PID be reused while cpu.stat is read.
+            // Resolve by monotonic job ID and recheck liveness before applying.
+            let Some(job) = self.jobs.get_mut(&id) else {
+                continue;
+            };
             let r = &mut job.resources;
-            if job.status.is_some() || r.reserve == 0 {
+            if job.status.is_some() || job.child.id() != supervisor || r.reserve == 0 {
                 continue;
             }
             active = true;
-            let usage = vm_freezer::cpu_us(&vm_freezer::group(job.child.id())).ok();
             // Use the floor for both decisions to avoid oscillation when
             // changing the ceiling. Missing samples never qualify for loans.
             match (r.sample, usage) {
@@ -96,7 +100,7 @@ impl Jobs {
         let capacity = if pool == 0 { capacity } else { pool };
         let now = Instant::now();
         let mut charged = additional;
-        let mut loans = Vec::new();
+        let mut loans = Vec::with_capacity(self.jobs.len());
         let mut eligible = 0;
         for job in self.jobs.values_mut().filter(|j| j.status.is_none()) {
             let r = &mut job.resources;

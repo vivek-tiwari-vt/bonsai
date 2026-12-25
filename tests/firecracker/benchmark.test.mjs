@@ -3,6 +3,21 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {benchmark} from "./benchmark.mjs";
+import {requireMitigations} from "./host.mjs";
+
+test("reject missing or vulnerable host CPU reports before launch",()=>{
+  const ok={retbleed:"Not affected",spectre_v1:"Mitigation: usercopy barriers",
+    spectre_v2:"Mitigation: Enhanced IBRS",spec_store_bypass:"Mitigation: prctl"};
+  requireMitigations("x64",ok,true);
+  const {retbleed,...arm}=ok;
+  requireMitigations("arm64",arm);
+  assert.throws(()=>requireMitigations("x64",arm),/retbleed/);
+  for (const value of ["Vulnerable","Mitigation: IBPB; SMT vulnerable","Unknown",""]) {
+    assert.throws(()=>requireMitigations("x64",{...ok,retbleed:value}),/retbleed/);
+  }
+  assert.throws(()=>requireMitigations("x64",{...ok,extra:"Vulnerable"}),/extra/);
+  assert.throws(()=>requireMitigations("x64",{...ok,spectre_v2:"Mitigation: SMT host state unknown"},true),/spectre_v2/);
+});
 
 test("cold and restore samples require console evidence", async () => {
   const dir = mkdtempSync("/tmp/bonsai-fixture-");

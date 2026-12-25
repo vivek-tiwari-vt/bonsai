@@ -142,13 +142,22 @@ fn resolve(root: &Path, path: &str) -> Result<(File, CString)> {
     Ok((parent_dir(root, dir)?, leaf))
 }
 
-fn read(file: &File) -> Result<String> {
+fn read(mut file: &File) -> Result<String> {
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(Error::other("expected regular file"));
     }
-    let mut bytes = Vec::with_capacity(meta.len().min(LIMIT) as usize + 1);
-    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    // Request one extra byte to detect growth without a separate EOF read
+    // for stable files. Short reads and changing lengths still use the cap.
+    let mut bytes = vec![0; meta.len().min(LIMIT) as usize + 1];
+    let n = match file.read(&mut bytes) {
+        Err(err) if err.kind() == std::io::ErrorKind::Interrupted => 0,
+        result => result?,
+    };
+    bytes.truncate(n);
+    if n as u64 != meta.len() {
+        file.take(LIMIT + 1 - n as u64).read_to_end(&mut bytes)?;
+    }
     if bytes.len() as u64 > LIMIT {
         return Err(Error::other("file exceeds 32 KiB"));
     }
@@ -190,10 +199,52 @@ fn write(parent: &File, leaf: &CStr, bytes: &[u8]) -> Result<()> {
             }
             meta.permissions().mode()
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0o600,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return create(parent, leaf, bytes),
         Err(e) => return Err(e),
     };
     replace(parent, leaf, bytes, mode)
+}
+
+fn create(parent: &File, leaf: &CStr, bytes: &[u8]) -> Result<()> {
+    if bytes.len() as u64 > LIMIT {
+        return Err(Error::other("write exceeds 32 KiB"));
+    }
+    // Avoid the temporary directory entry, chmod and rename for new files.
+    // open() requests 0600. linkat never replaces a concurrent creator.
+    let mut file = match open(parent, c".", libc::O_WRONLY | libc::O_TMPFILE) {
+        Ok(file) => file,
+        Err(err)
+            if matches!(
+                err.raw_os_error(),
+                Some(libc::EOPNOTSUPP | libc::EISDIR | libc::EINVAL)
+            ) =>
+        {
+            return replace(parent, leaf, bytes, 0o600);
+        }
+        Err(err) => return Err(err),
+    };
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    // SAFETY: both descriptors and the pinned leaf remain live.
+    let rc = unsafe {
+        libc::linkat(
+            file.as_raw_fd(),
+            c"".as_ptr(),
+            parent.as_raw_fd(),
+            leaf.as_ptr(),
+            libc::AT_EMPTY_PATH,
+        )
+    };
+    if rc == 0 {
+        return Ok(());
+    }
+    let err = Error::last_os_error();
+    // Older kernels require a capability for AT_EMPTY_PATH.
+    if err.raw_os_error() == Some(libc::ENOENT) {
+        drop(file);
+        return replace(parent, leaf, bytes, 0o600);
+    }
+    Err(err)
 }
 
 fn replace(parent: &File, name: &CStr, bytes: &[u8], mode: u32) -> Result<()> {
@@ -297,6 +348,30 @@ pub fn run(root: &Path, name: &str, args: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_files_are_private_and_replacements_preserve_old_readers() {
+        let root = std::env::temp_dir().join(format!("bonsai-create-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let dir = File::open(&root).unwrap();
+        let data = vec![b'x'; LIMIT as usize + 1];
+        assert!(write(&dir, c"item", &data).is_err());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        write(&dir, c"item", &data[1..]).unwrap();
+        let old = File::open(root.join("item")).unwrap();
+        assert_eq!(old.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        old.set_permissions(fs::Permissions::from_mode(0o700))
+            .unwrap();
+        write(&dir, c"item", b"").unwrap();
+        let new = File::open(root.join("item")).unwrap();
+        assert_eq!(new.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(read(&old).unwrap().as_bytes(), &data[1..]);
+        assert_eq!(read(&new).unwrap(), "");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::write(root.join("item"), data).unwrap();
+        assert!(read(&new).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn indexed_search_tracks_changes_and_rejects_invalid_sources() {

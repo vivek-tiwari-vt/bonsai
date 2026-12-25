@@ -21,7 +21,9 @@ try {
     grep -q ' /proc proc ro,' /proc/mounts
     group=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
     read -r tasks < "$group/pids.current"
-    test "$tasks" = 2
+    test "$tasks" = 1
+    read -r limit < "$group/pids.max"
+    test "$limit" = 12
     touch /tmp/private
     exit 42`,{memory_profile:"launcher",pids_limit:12});
   assert.equal(check.exit_code,42,JSON.stringify(check));

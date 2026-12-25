@@ -22,7 +22,7 @@ pub(super) fn transfer(root: &Path, args: &Value) -> Result<Value> {
                 .ok_or_else(|| Error::other("one string per path required"))
         })
         .transpose()?;
-    let mut contents = Vec::new();
+    let mut contents = Vec::with_capacity(if writes.is_some() { 0 } else { paths.len() });
     let mut bytes = 0;
     // Pin only the most recent parent, just for this isolated request. Never
     // cache file descriptors for leaves, which earlier writes may replace.

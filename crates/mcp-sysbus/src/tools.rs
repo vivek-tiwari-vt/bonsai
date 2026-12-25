@@ -107,7 +107,7 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
                    "cpu_reserve_millicores":{"type":"integer","minimum":10,"maximum":4000,
                        "description":"Opt into adaptive scheduling with a reserved share of the managed pool, bounded by the CPU ceiling."},
                    "cpu_millicores":cpu,"cpu_weight":weight,"resources_locked":lock,
-                   "pids_limit":{"type":"integer","minimum":2,"maximum":512,"description":"Maximum tasks including launcher and threads"},
+                   "pids_limit":{"type":"integer","minimum":2,"maximum":512,"description":"Maximum tasks including command, descendants and threads"},
                    "wall_ms":{"type":"integer","minimum":25,"maximum":86400000,"description":"Freeze on elapsed time, including idle time"},
                    "output_bytes":{"type":"integer","minimum":1,"description":"Freeze on combined stdout and stderr bytes"},
                    "repeat_lines":{"type":"integer","minimum":2,"description":"Freeze on consecutive identical nonempty lines of at most 1024 bytes on either stream"},

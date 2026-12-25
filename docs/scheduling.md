@@ -4,13 +4,13 @@ See [adaptive reservations](scheduler.md) for admission, demand-based borrowing,
 
 ## Set a budget per subagent
 
-Start each subagent with its own `sys.proc.spawn` or `sys.proc.run`. Bonsai places the launcher, the workload and its descendants in one [Linux cgroup](https://docs.kernel.org/6.12/admin-guide/cgroup-v2.html). A compiler that starts eight helpers shares the original budget with all eight. Two agents launched by the same shell share one budget. Use separate jobs for independent control.
+Start each subagent with its own `sys.proc.spawn` or `sys.proc.run`. Bonsai places the workload and its descendants in one [Linux cgroup](https://docs.kernel.org/6.12/admin-guide/cgroup-v2.html). The supervisor stays outside to reap PID 1 and release the workspace. A compiler that starts eight helpers shares the original budget with all eight. Two agents launched by the same shell share one budget. Use separate jobs for independent control.
 
 | Launch field | Default | Meaning |
 | --- | ---: | --- |
 | `cpu_millicores` | 500 | 10 to 1,000 per available vCPU, up to 4,000 total. 250 allows at most 25 ms of CPU time each 100 ms period across the process tree. |
 | `cpu_weight` | 100 | 1 through 10,000. Higher weights get a larger share when runnable peers compete. Idle peers use no share. |
-| `pids_limit` | 64 | 2 through 512 tasks, including the namespace launcher, the command and all threads. Leave room for helpers. |
+| `pids_limit` | 64 | 2 through 512 tasks, including the command and all threads. Leave room for helpers. |
 | `resources_locked` | false | True locks both CPU settings until exit. The operator can still freeze, wake and stop the job. |
 | `memory_limit_bytes` | 64 MiB or less | Hard RAM ceiling. See admission rules below. RAM and task ceilings are fixed at launch. |
 

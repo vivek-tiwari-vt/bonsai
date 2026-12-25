@@ -6,6 +6,7 @@ import {
   realpathSync, rmSync, statSync,
 } from "node:fs";
 import {promisify} from "node:util";
+import {checkHost} from "./host.mjs";
 import {fileURLToPath} from "node:url";
 
 const control = promisify(execFile);
@@ -166,10 +167,7 @@ export async function benchmark(config, emit) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (process.platform !== "linux" || !["arm64","x64"].includes(process.arch) ||
-      !statSync("/dev/kvm",{throwIfNoEntry:false})?.isCharacterDevice()) {
-    throw Error("Native Firecracker benchmark requires Linux ARM64 or x86_64 and /dev/kvm");
-  }
+  checkHost();
   accessSync("/dev/kvm", constants.R_OK | constants.W_OK);
   const env = process.env;
   if (env.FRESH_INSTALL !== undefined &&

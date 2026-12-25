@@ -335,6 +335,39 @@ fn registry_with_limit(setting: Option<&str>, descriptors: libc::rlim_t) -> Resu
 }
 
 #[test]
+fn cpu_samples_require_the_same_live_supervisor() {
+    let registry = registry_with_limit(None, 512).unwrap();
+    let mut jobs = registry.lock().unwrap();
+    let mut cmd = Command::new("/bin/cat");
+    cmd.stdin(Stdio::piped());
+    // Fix the ceiling at the floor. No test sample can write host quotas.
+    let policy = json!({"cpu_reserve_millicores":100, "cpu_millicores":100});
+    let job = Job::track(
+        cmd,
+        Duration::from_secs(60),
+        Budget {
+            request: 8 * memory::MIB,
+            limit: 64 * memory::MIB,
+        },
+        Resources::new(&policy).unwrap(),
+        Breaker::new(&Value::Null),
+    )
+    .unwrap();
+    let pid = job.child.id();
+    jobs.jobs.insert(2, job);
+    let now = Instant::now();
+    jobs.tick(now, vec![(1, pid, Some(1)), (2, pid + 1, Some(2))]);
+    assert_eq!(jobs.jobs[&2].resources.sample, None);
+    jobs.tick(now, vec![(2, pid, Some(3))]);
+    let job = jobs.jobs.get_mut(&2).unwrap();
+    assert_eq!(job.resources.sample, Some((now, 3)));
+    job.child.wait().unwrap();
+    job.update().unwrap();
+    jobs.tick(now, vec![(2, pid, Some(4))]);
+    assert_eq!(jobs.jobs[&2].resources.sample, Some((now, 3)));
+}
+
+#[test]
 #[ignore = "starts 128 local cat processes, requires 512 open descriptors"]
 fn full_registry_reaps_completed_jobs() {
     use std::io::Write;
@@ -418,7 +451,21 @@ pub fn start_monitor(jobs: &Registry) {
                 job.monitor(now);
             }
             if now >= next {
-                jobs.tick(now);
+                // Reading every cpu.stat can take longer than a live quota
+                // change. Only hold the registry for the snapshot and commit.
+                let mut samples: Vec<_> = jobs
+                    .jobs
+                    .iter()
+                    .filter(|(_, job)| job.status.is_none() && job.resources.reserve > 0)
+                    .map(|(&id, job)| (id, job.child.id(), None))
+                    .collect();
+                drop(jobs);
+                for (_, pid, usage) in &mut samples {
+                    *usage = vm_freezer::cpu_us(&vm_freezer::group(*pid)).ok();
+                }
+                if !samples.is_empty() {
+                    tracker.lock().unwrap().tick(now, samples);
+                }
                 next = now + scheduler::INTERVAL;
             }
         }
