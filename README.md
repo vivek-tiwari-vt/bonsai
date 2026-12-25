@@ -4,7 +4,17 @@ Bonsai runs agent commands in disposable Linux workspaces. A static Rust init bo
 
 **Experimental software. Use a disposable VM with trusted operators.** Both the serial console and the MCP bridge grant operator control. The guest NIC is disconnected. No host directory is mounted in the guest. Workspaces and checkpoints vanish at power-off unless you attach a private workspace disk. Use a separate VM for each trust domain. The developer tools, model data, desktop and test harness are optional.
 
-[Benchmarks and methodology](docs/benchmarks/v2/README.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
+[Benchmarks and methodology](docs/benchmarks/v3/README.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
+
+## Work with multiple agents
+
+- [Find context](docs/context.md) by filename or literal text, read large files in pages, move 64 small files per request and hand off a summary of changed paths.
+- [Select a fix](docs/scheduling.md) against host-owned tests. Use `requireRegression:true` to confirm an original failure twice before evaluating proposals. A workload's recent memory peaks can guide admission.
+- [Share dependencies](docs/dependency-cache.md) from a digest-checked read-only disk. Scan imported skills offline before packaging.
+- [Share a local model](docs/inference.md) through an optional host controller. Guest agents remain disconnected.
+- [See the desktop](docs/bonsai-desktop.png). Run `make ACCEL=hvf desktop-preview` to reproduce the screenshot of a disposable virtual display. Headless is the default.
+
+Every isolated job inherits a syscall filter and closes extra descriptors on exec. PID 1 restricts kernel log and address access, unprivileged BPF and unsafe link operations before starting services. The trusted operator console, broker, editor and model controller have different privileges from jobs. Keep secrets off shared disks and review any output before using it.
 
 ## Boot
 
@@ -84,6 +94,18 @@ node tools/check.mjs README.md -- /bin/sh -ec 'echo verified >> README.md && tai
 
 The command returns the guest exit status and a JSON receipt with input hashes, output tails, bounded change previews and a dropped-event count. The command timeout is 30 seconds (exit 124). Select up to 32 regular UTF-8 files of at most 32 KiB each from a trusted, stable checkout. Use simple relative paths without symlinks or dotfiles. Review the receipt locally as it may contain source text.
 
+### Hand off a check to another agent
+
+Use `--handoff` to omit stdout, stderr and file bodies. The JSON includes paths, input hashes, the runtime configuration, a summary of changed paths and sizes, and a digest of the requested check. For example, run the following from the project root with jq installed.
+
+```sh
+node tools/check.mjs --handoff README.md -- /bin/sh -ec 'test -s README.md' >build/handoff.json
+digest=$(jq -er .digest build/handoff.json)
+node tools/check.mjs --handoff --expect "$digest" README.md -- /bin/sh -ec 'test -s README.md'
+```
+
+The second invocation checks the ordered input paths and contents, root and kernel hashes, dependency digest, guest RAM, program and arguments before launching a fresh VM. Supply the approved command yourself. A stale digest stops the launch. `truncated:true` means the change list is partial. Paths and hashes can reveal information. Share only the JSON with a trusted recipient and keep source files and build artifacts stable while running. This check cannot authenticate a sender, preserve in-memory state or guarantee deterministic results.
+
 ## Choose a runtime
 
 | Target | Contents and launch settings |
@@ -126,11 +148,17 @@ Run the commands below with the selected host accelerator exported. `make verify
 | `make verify-claude` | Offline ARM64 Claude Code CLI check with the developer image |
 | `make verify-integrated` | Desktop request through branch promotion, including one simulated credential attack |
 | `make verify-persistence verify-scheduling verify-audit verify-review` | Abrupt restarts, memory admission, durable log and isolated file checks |
+| `make verify-context verify-select verify-inference` | File transfer, search, regression checks, selection and a local model server fixture |
+| `make verify-cache verify-skills` | Shared dependency mounts and an offline static scanner with pinned dependencies. Initial installation requires downloads |
+| `make verify-attachments` | Attach dependencies, model data, desktop, writable workspace and MCP together, then verify recovery |
+| `make benchmark-compression` | Compare five SquashFS settings on the same files |
+| `make verify-kvm-runner` | Firecracker controller fixture. See [native measurements](docs/kvm.md) for hardware requirements |
 | `make verify-http` | Node HTTP client through a granted Unix socket and policy denials |
 | `make verify-compact verify-calibration` | Compact MCP response and a paired desktop token estimate |
 | `make verify-firecracker-nested` | Firecracker branch and restore in emulated ARM64 KVM. Use `make verify-firecracker` on native ARM64 Linux KVM |
 | `make verify-codex stress-codex` | ARM64 standalone Codex CLI and offline app-server concurrency using the high-capacity image |
 | `make benchmark stress` | Same-kernel image comparisons, cold and warm command latency and multi-worker load |
+| `sh tests/benchmarks/pressure.sh` | Run the strict boot gate alongside a separate worker VM. Build the developer image and benchmark binary first. See the [overlap results](docs/benchmarks/v3/README.md#booting-while-another-guest-works) |
 
 Destructive probes are for disposable guests only. The verification tasks use synthetic credentials and local programs. See [current results and open work](AGENTS.md) before using any benchmark as a release gate. The [Firecracker client](crates/vm-freezer/README.md) is a separate host tool for a compatible Linux KVM environment.
 

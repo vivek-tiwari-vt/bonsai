@@ -1,0 +1,146 @@
+// Native Linux ARM64 only. Never report emulated measurements as hardware timings.
+import {execFile, spawn} from "node:child_process";
+import {EventEmitter, once} from "node:events";
+import {
+  accessSync, chmodSync, constants, copyFileSync, mkdtempSync,
+  realpathSync, rmSync, statSync, watch,
+} from "node:fs";
+import {promisify} from "node:util";
+import {fileURLToPath} from "node:url";
+
+const control = promisify(execFile);
+const prompt = "agentos# ";
+const ready = "AGENTOS_MCP_READY";
+
+// The watcher is armed before spawn. No fixed sleep or polling interval is
+// included in either the API-socket discovery or serial console timestamps.
+async function attempt({firecracker, freezer, kernel, image}, dir, row, capture) {
+  const restore = row.kind === "firecracker-restore";
+  const name = row.kind + row.round + ".sock";
+  const socket = dir + "/" + name;
+  const state = dir + "/state", ram = dir + "/ram", root = dir + "/root";
+  const events = new EventEmitter();
+  const timeout = new AbortController();
+  const stop = error => timeout.abort(error);
+  const options = {signal:timeout.signal};
+  const timer = setTimeout(() => stop(Error("VM timed out")), 30000);
+  const watcher = watch(dir, () => events.emit("change"));
+  watcher.on("error", stop);
+  const start = performance.now();
+  const elapsed = () => performance.now() - start;
+  let vm, closed, output = "", diagnostic = "";
+  const wait = async predicate => {
+    while (!predicate()) await once(events,"change",options);
+  };
+  const run = (...args) => control(freezer, [socket, ...args], options);
+  try {
+    // Stage a fresh, read-only disk *within* each cold timer. A snapshot binds
+    // the absolute root path, so only the last source's copy survives.
+    if (!restore) {
+      rmSync(root, {force:true});
+      copyFileSync(image, root, constants.COPYFILE_EXCL);
+      chmodSync(root, 0o444);
+      row.diskMs = elapsed();
+    }
+    vm = spawn(firecracker, ["--api-sock", socket]);
+    closed = new Promise(resolve => vm.once("close", code => {
+      stop(Error("Firecracker exited: " + code));
+      resolve();
+    }));
+    vm.on("error", stop);
+    vm.stdin.on("error", stop);
+    vm.stderr.on("data", data => { diagnostic = (diagnostic + data).slice(-512); });
+    vm.stdout.on("data", data => {
+      output += data;
+      if (!restore) {
+        if (output.includes(ready)) row.mcpMs ??= elapsed();
+        if (output.includes(prompt)) row.shellMs ??= elapsed();
+      }
+      if (output.length > 65536) stop(Error("Excessive console output"));
+      events.emit("change");
+    });
+    await wait(() => statSync(socket, {throwIfNoEntry:false})?.isSocket());
+    row.apiMs = elapsed();
+    watcher.close();
+    if (restore) {
+      await run("restore", state, ram);
+      row.loadedMs = elapsed();
+      vm.stdin.write('test "$claim" = retained && test "$(cat /workspace/probe)" = seed && ' +
+        'test "$(agentd run id -u)" = 1000 && echo FC_"RESTORED"\n');
+      await wait(() => output.includes("FC_RESTORED"));
+      row.commandMs = elapsed();
+      row.ok = true;
+    } else {
+      await run("start", kernel, root);
+      await wait(() => output.includes(prompt));
+      if (!row.mcpMs || output.indexOf(ready) > output.indexOf(prompt)) throw Error("Missing MCP readiness");
+      row.ok = row.shellMs < 100;
+      output = "";
+      vm.stdin.write('test -S /run/agentos/mcp.sock && test "$(agentd run id -u)" = 1000 && ' +
+        'claim=retained && echo seed > /workspace/probe && echo FC_"SEEDED"\n');
+      await wait(() => output.includes("FC_SEEDED") && output.includes(prompt));
+      row.commandMs = elapsed();
+      if (capture) {
+        const before = performance.now();
+        await run("full", state, ram);
+        row.snapshotMs = performance.now() - before;
+        row.memoryBytes = statSync(ram).size;
+        if (row.memoryBytes !== 128 * 1024 * 1024 || !statSync(state).size) throw Error("Bad snapshot size");
+      }
+    }
+  } catch (e) {
+    row.ok = false;
+    row.error = (timeout.signal.reason ?? e).message.slice(0,512);
+    if (diagnostic) row.diagnostic = diagnostic;
+    return false;
+  } finally {
+    clearTimeout(timer);
+    watcher.close();
+    vm?.kill("SIGKILL");
+    await closed;
+  }
+  return true;
+}
+
+export async function benchmark(config, emit) {
+  const {boots, restores} = config;
+  if (![boots,restores].every(n => Number.isInteger(n) && n >= 1 && n <= 10000)) {
+    throw Error("Expected 1–10000 boot and restore attempts");
+  }
+  const dir = realpathSync(mkdtempSync("/tmp/bonsai-kvm-"));
+  try {
+    let captured = false;
+    for (let round = 1; round <= boots; round++) {
+      const row = {kind:"firecracker-cold", round};
+      captured = await attempt(config, dir, row, round === boots);
+      emit(row);
+    }
+    if (!captured) throw Error("Final source snapshot unavailable, restore series blocked");
+    for (let round = 1; round <= restores; round++) {
+      const row = {kind:"firecracker-restore", round};
+      await attempt(config, dir, row, false);
+      emit(row);
+    }
+  } finally {
+    rmSync(dir,{recursive:true,force:true});
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.platform !== "linux" || process.arch !== "arm64" ||
+      !statSync("/dev/kvm",{throwIfNoEntry:false})?.isCharacterDevice()) {
+    throw Error("Native Firecracker benchmark requires Linux ARM64 and /dev/kvm");
+  }
+  accessSync("/dev/kvm", constants.R_OK | constants.W_OK);
+  const env = process.env;
+  await benchmark({
+    firecracker:env.FIRECRACKER || "firecracker",
+    freezer:env.VM_FREEZER || "build/host-target/release/vm-freezer",
+    kernel:realpathSync(env.KERNEL || "build/kernel"),
+    image:realpathSync(env.ROOTFS_IMAGE || "build/rootfs.squashfs"),
+    boots:Number(env.BOOT_RUNS ?? 100), restores:Number(env.RESTORE_RUNS ?? 20),
+  }, row => {
+    if (!row.ok) process.exitCode = 1;
+    console.log(JSON.stringify(row));
+  });
+}

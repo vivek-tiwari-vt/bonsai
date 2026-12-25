@@ -120,6 +120,22 @@ pub fn run() -> io::Result<i32> {
     let group = Path::new("/sys/fs/cgroup").join(format!("session-{}", process::id()));
     fs::create_dir(&group)?;
     let result = execute(&group);
+    // The MCP supervisor lends us a datagram socket on stdin. execute() replaces
+    // the workload's stdin with /dev/null and clears its environment.
+    if env::var_os("AGENT_REPORT_PEAK").is_some()
+        && let Ok(peak) = fs::read(group.join("memory.peak"))
+    {
+        // SAFETY: peak is valid for this synchronous send. Missing telemetry
+        // forces conservative admission without changing the job's exit code.
+        unsafe {
+            libc::send(
+                0,
+                peak.as_ptr().cast(),
+                peak.len(),
+                libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL,
+            );
+        }
+    }
     // Terminating the PID namespace leader also terminates all of its descendants.
     fs::remove_dir(group)?;
     result
@@ -231,6 +247,7 @@ pub fn turn() -> io::Result<()> {
             return Err(Error::last_os_error());
         }
     }
+    super::guard::install()?;
     let mut args = env::args_os().skip(2);
     let program = args.next().ok_or_else(|| Error::other("missing program"))?;
     Err(Command::new(program)

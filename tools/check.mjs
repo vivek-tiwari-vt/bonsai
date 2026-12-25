@@ -1,15 +1,23 @@
 #!/usr/bin/env node
 // Copy explicitly selected text files to one disposable VM and emit a reviewable result.
 import { createHash } from "node:crypto";
-import { constants, openSync, closeSync, fstatSync, readFileSync, realpathSync } from "node:fs";
+import { constants, createReadStream, openSync, closeSync, fstatSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { guest } from "../tests/external_mcp/guest.mjs";
 
 const args = process.argv.slice(2);
+const handoff = args[0] === "--handoff";
+if (handoff) args.shift();
+let expected;
+if (handoff && args[0] === "--expect") {
+  args.shift();
+  expected = args.shift();
+  if (!/^[a-f0-9]{64}$/.test(expected)) throw Error("Expected a handoff digest");
+}
 const split = args.indexOf("--");
 if (split < 0 || split > 32 || !args[split+1]?.startsWith("/")) {
-  throw Error("usage: node tools/check.mjs [FILE ...] -- /absolute/guest/program [ARG ...]");
+  throw Error("usage: node tools/check.mjs [--handoff [--expect DIGEST]] [FILE ...] -- /absolute/guest/program [ARG ...]");
 }
 const files = args.slice(0, split);
 const [program, ...argv] = args.slice(split+1);
@@ -33,10 +41,30 @@ function input(path) {
   }
 }
 const selected = files.map(input);
-const {client, transport, call} = guest({
+const inputs = selected.map(({path,sha256}) => ({path,sha256}));
+const options = {
   ROOTFS_IMAGE:process.env.ROOTFS_IMAGE || "build/rootfs.squashfs",
   GUEST_RAM:process.env.GUEST_RAM || "128M",
-});
+  ...(process.env.DEPS_SHA256 ? {DEPS_SHA256:process.env.DEPS_SHA256} : {}),
+};
+async function imageDigest(path) {
+  const hash = createHash("sha256");
+  for await (const data of createReadStream(path)) hash.update(data);
+  return hash.digest("hex");
+}
+let manifest;
+if (handoff) {
+  // Never take host paths or a command from the previous agent's receipt.
+  const runtime = {
+    kernel:await imageDigest(process.env.KERNEL || "build/kernel"),
+    root:await imageDigest(options.ROOTFS_IMAGE),
+    deps:options.DEPS_SHA256 ?? null, ram:options.GUEST_RAM,
+  };
+  const digest = sha(JSON.stringify({version:1,inputs,runtime,program,argv}));
+  if (expected && digest !== expected) throw Error("Stale handoff. Inputs, runtime or command changed");
+  manifest = {digest,runtime};
+}
+const {client, transport, call} = guest(options);
 const started = performance.now();
 try {
   await client.connect(transport, {timeout:15000});
@@ -45,7 +73,16 @@ try {
     const mkdir = await call("sys.proc.run", {program:"/bin/mkdir", args:["-p", ...dirs]});
     if (mkdir.exit_code !== 0) throw Error("Cannot stage directories");
   }
-  for (const {path,content} of selected) await call("sys.fs.write", {path,content});
+  let batch = {paths:[],contents:[]};
+  for (const {path,content} of selected) {
+    const next = {paths:[...batch.paths,path], contents:[...batch.contents,content]};
+    if (Buffer.byteLength(JSON.stringify(next)) > 60*1024) {
+      if (batch.paths.length) await call("sys.fs.transfer",batch);
+      batch = {paths:[path],contents:[content]};
+      if (Buffer.byteLength(JSON.stringify(batch)) > 60*1024) throw Error("Escaped text exceeds the transfer frame");
+    } else batch = next;
+  }
+  if (batch.paths.length) await call("sys.fs.transfer",batch);
   const {snapshot} = await call("sys.state.checkpoint", {label:"inputs"});
   const {branches:[branch]} = await call("sys.state.branch", {snapshot,count:1});
   const begin = performance.now();
@@ -58,20 +95,21 @@ try {
   const timeout = job.running;
   if (timeout) job = await call("sys.proc.stop", id);
   const elapsed = performance.now()-begin;
-  const {changes} = await call("sys.state.diff", {branch});
+  const {changes,truncated} = await call("sys.state.diff", handoff ? {branch,summary:true} : {branch});
   const {guest_dropped_events} = await call("sys.flight.logs", {limit:1});
   await call("sys.state.discard", {branch});
   const status = timeout ? 124 : job.exit_code;
   if (!Number.isInteger(status)) throw Error("Missing guest exit status");
-  console.log(JSON.stringify({
-    status, timeout, commandMs:Math.round(elapsed), totalMs:Math.round(performance.now()-started),
-    inputs:selected.map(({path,sha256}) => ({path,sha256})),
-    stdoutTail:job.stdout, stderrTail:job.stderr,
-    guest_dropped_events, changedFiles:changes.length,
+  const details = handoff ? {...manifest,changes,truncated} : {
+    stdoutTail:job.stdout, stderrTail:job.stderr, changedFiles:changes.length,
     changes:changes.slice(0,32).map(({path,change,removed,inserted,offset}) => ({
       path,change,offset,removed:removed.length,inserted:inserted.length,
       preview:Buffer.from(inserted.slice(0,240)).toString("utf8"),
     })),
+  };
+  console.log(JSON.stringify({
+    status, timeout, commandMs:Math.round(elapsed), totalMs:Math.round(performance.now()-started),
+    inputs, guest_dropped_events, ...details,
   }));
   process.exitCode = status;
 } finally {

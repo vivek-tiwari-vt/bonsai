@@ -1,12 +1,44 @@
 //! Memory admission for jobs managed by this guest's MCP registry.
 use super::Jobs;
-use crate::{Result, number};
+use crate::{Result, number, optional};
 use serde_json::{Value, json};
+use std::os::unix::net::UnixDatagram;
 use std::{fs, io::Error};
 
 pub const MIB: u64 = 1024 * 1024;
 const DEFAULT_LIMIT: u64 = 64 * MIB;
 const DEFAULT_REQUEST: u64 = 8 * MIB;
+
+pub struct Profile {
+    pub name: String,
+    pub samples: usize,
+    pub metrics: Option<UnixDatagram>,
+    pub peak: Option<u64>,
+    high: u64,
+}
+
+impl Profile {
+    pub fn finish(&mut self) {
+        let mut buf = [0; 32];
+        self.peak = self.metrics.take().and_then(|socket| {
+            let n = socket.recv(&mut buf).ok()?;
+            std::str::from_utf8(&buf[..n])
+                .ok()?
+                .trim()
+                .parse::<u64>()
+                .ok()
+                .filter(|v| *v > 0)
+        });
+    }
+
+    fn forecast(&self, limit: u64) -> u64 {
+        if self.samples == 0 {
+            return limit;
+        }
+        let padded = self.high.saturating_add(self.high / 4);
+        padded.max(DEFAULT_REQUEST).min(limit)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Budget {
@@ -63,11 +95,13 @@ impl Memory {
             .saturating_sub(self.headroom)
     }
 
-    pub fn admit(&self, args: &Value) -> Result<Budget> {
+    pub fn admit(&self, args: &Value, profile: Option<&Profile>) -> Result<Budget> {
         let usable = self.total.saturating_sub(self.headroom);
         let limit = number(args, "memory_limit_bytes", DEFAULT_LIMIT.min(usable))?;
         let default = if args.get("memory_limit_bytes").is_some() {
             limit
+        } else if let Some(profile) = profile {
+            profile.forecast(limit)
         } else {
             DEFAULT_REQUEST
         };
@@ -104,6 +138,46 @@ impl Memory {
 }
 
 impl Jobs {
+    pub fn profile(&self, args: &Value) -> Result<Option<Profile>> {
+        let Some(name) = optional(args, "memory_profile")? else {
+            return Ok(None);
+        };
+        if name.is_empty()
+            || name.len() > 64
+            || !name
+                .bytes()
+                .all(|v| v.is_ascii_alphanumeric() || b"_.-".contains(&v))
+        {
+            return Err(Error::other("invalid memory_profile"));
+        }
+        // Reuse the bounded registry. Missing metrics or unsuccessful runs may
+        // indicate an OOM, so keep the full reservation until they age out.
+        let mut profile = Profile {
+            name: name.to_owned(),
+            samples: 0,
+            high: 0,
+            metrics: None,
+            peak: None,
+        };
+        for job in self.jobs.values().rev() {
+            if let (Some(previous), Some(status)) = (&job.profile, job.status)
+                && previous.name == name
+            {
+                profile.high = profile.high.max(
+                    previous
+                        .peak
+                        .filter(|_| status.success())
+                        .unwrap_or(u64::MAX),
+                );
+                profile.samples += 1;
+                if profile.samples == 8 {
+                    break;
+                }
+            }
+        }
+        Ok(Some(profile))
+    }
+
     pub fn memory(&self) -> Result<Memory> {
         let mut memory = Memory::parse(&fs::read_to_string("/proc/meminfo")?)?;
         for job in self.jobs.values().filter(|job| job.status.is_none()) {
@@ -116,6 +190,31 @@ impl Jobs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forecasts_pad_peaks_and_preserve_explicit_limits() {
+        let mem = Memory::parse("MemTotal: 131072 kB\nMemAvailable: 100000 kB\n").unwrap();
+        let mut p = Profile {
+            name: "build".into(),
+            samples: 0,
+            high: 0,
+            metrics: None,
+            peak: None,
+        };
+        let reserve = |p: &Profile, args: Value| mem.admit(&args, Some(p)).unwrap().request;
+        assert_eq!(reserve(&p, json!({})), 64 * MIB);
+        p.samples = 1;
+        assert_eq!(reserve(&p, json!({})), 8 * MIB);
+        p.high = 16 * MIB;
+        assert_eq!(reserve(&p, json!({})), 20 * MIB);
+        assert_eq!(reserve(&p, json!({"memory_limit_bytes":32*MIB})), 32 * MIB);
+        assert_eq!(
+            reserve(&p, json!({"memory_request_bytes":12*MIB})),
+            12 * MIB
+        );
+        p.high = u64::MAX;
+        assert_eq!(reserve(&p, json!({})), 64 * MIB);
+    }
 
     #[test]
     fn measures_guest_memory_in_bytes() {
@@ -137,32 +236,35 @@ mod tests {
         assert_eq!(mem.summary(3, 8)["default_jobs_available"], 3);
         assert_eq!(mem.summary(3, 4)["default_jobs_available"], 1);
         assert_eq!(
-            mem.admit(&json!({})).unwrap(),
+            mem.admit(&json!({}), None).unwrap(),
             Budget {
                 request: 8 * MIB,
                 limit: 64 * MIB
             }
         );
         assert_eq!(
-            mem.admit(&json!({"memory_limit_bytes":24*MIB}))
+            mem.admit(&json!({"memory_limit_bytes":24*MIB}), None)
                 .unwrap()
                 .request,
             24 * MIB
         );
         assert!(
-            mem.admit(&json!({"memory_request_bytes":24*MIB+1}))
+            mem.admit(&json!({"memory_request_bytes":24*MIB+1}), None)
                 .is_err()
         );
         assert!(
-            mem.admit(&json!({"memory_request_bytes":8*MIB,"memory_limit_bytes":32*MIB}))
-                .is_ok()
+            mem.admit(
+                &json!({"memory_request_bytes":8*MIB,"memory_limit_bytes":32*MIB}),
+                None
+            )
+            .is_ok()
         );
         for args in [
             json!({"memory_request_bytes":1}),
             json!({"memory_request_bytes":16*MIB,"memory_limit_bytes":8*MIB}),
             json!({"memory_request_bytes":8*MIB,"memory_limit_bytes":u64::MAX}),
         ] {
-            assert!(mem.admit(&args).is_err());
+            assert!(mem.admit(&args, None).is_err());
         }
     }
 
@@ -170,7 +272,7 @@ mod tests {
     fn bounds_reservations_even_if_charged_memory_is_reclaimable() {
         let mut mem = Memory::parse("MemTotal: 2097152 kB\nMemAvailable: 2000000 kB\n").unwrap();
         for _ in 0..128 {
-            mem.admit(&json!({})).unwrap();
+            mem.admit(&json!({}), None).unwrap();
             mem.charge(DEFAULT_REQUEST, None);
         }
         assert_eq!(mem.headroom, 128 * MIB);

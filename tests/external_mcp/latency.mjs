@@ -14,9 +14,9 @@ const ram = "128M";
 
 async function boot(kind, round) {
   const image = "build/" + kind + ".squashfs";
-  const bonsai = kind === "rootfs";
+  const bonsai = kind === "rootfs" || kind.startsWith("codec-");
   const env = { QEMU_ARCH:process.arch === "x64" ? "x86_64" : process.arch, ...process.env, ROOTFS_IMAGE:image, GUEST_RAM:ram, VCPUS:cpus,
-    MAX_JOBS:"8", DESKTOP_IMAGE:"", MODELS_IMAGE:"", EGRESS_SOCKET:"", MCP_SOCKET:"" };
+    MAX_JOBS:"8", DESKTOP_IMAGE:"", MODELS_IMAGE:"", DEPS_SHA256:"", AUDIT_SOCKET:"", EGRESS_SOCKET:"", MCP_SOCKET:"" };
   const start = now();
   const vm = spawn("/bin/sh", ["tests/boot_bench/qemu.sh"], {env, stdio:["pipe","pipe","inherit"]});
   const exited = once(vm, "exit");
@@ -85,8 +85,10 @@ async function mcp(round, warm) {
 }
 
 const groups = (process.env.GROUPS_TO_RUN || "boot,cold,warm").split(",");
-if (groups.includes("boot")) {
-  const images = ["busybox","alpine","rootfs"];
+if (groups.includes("boot") || groups.includes("compression")) {
+  const images = groups.includes("compression")
+    ? ["raw","gzip","lz4","lz4hc","lz4hc64"].map(name => "codec-"+name)
+    : ["busybox","alpine","rootfs"];
   for (let i=1; i<=samples; i++) {
     for (const kind of images) await boot(kind,i);
     images.push(images.shift());

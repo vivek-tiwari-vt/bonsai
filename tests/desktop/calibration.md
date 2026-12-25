@@ -7,6 +7,11 @@ workspace or egress broker is attached. The guest checks the PNG header and
 end marker. The pixel data stays on guest tmpfs and disappears on detach.
 The main desktop integration test continues to operate through MCP alone.
 
+For an actual screenshot of the same synthetic guest, run
+`make ACCEL=hvf desktop-preview`. This opt-in path exports the PNG over
+the serial console to `build/bonsai-desktop.png`. See the
+[captured desktop](../../docs/bonsai-desktop.png).
+
 The script verifies that the full semantic tree did not change across
 the screenshot and that the compact tree preserves the displayed control IDs,
 associated labels or values and selected controls. It tokenizes both

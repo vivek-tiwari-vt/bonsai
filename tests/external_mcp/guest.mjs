@@ -13,8 +13,8 @@ export function guest(options = {}) {
       .filter(key => process.env[key]).map(key => [key, process.env[key]])), ...options },
   });
   async function call(name, args = {}) {
-    const result = await client.callTool({ name, arguments: args });
-    assert.equal(result.isError, false, name + " " + JSON.stringify(result.content));
+    const result = await client.callTool({ name, arguments: args, _meta:{"bonsai.dev/structuredOnly":true} });
+    if (result.isError !== false) assert.fail(name + " " + JSON.stringify(result.content));
     return result.structuredContent;
   }
   return { client, transport, call };

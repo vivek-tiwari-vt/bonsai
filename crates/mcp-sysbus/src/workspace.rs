@@ -1,4 +1,5 @@
 //! Run as the session UID. Pin each directory to avoid symlink races during writes.
+mod context;
 mod index;
 use crate::{Result, required};
 use serde_json::{Value, json};
@@ -6,7 +7,7 @@ use std::ffi::{CStr, CString};
 use std::fs::{self, File};
 use std::io::{Error, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{FileExt, PermissionsExt};
 use std::path::{Component, Path};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -139,6 +140,28 @@ fn read(file: &File) -> Result<String> {
     String::from_utf8(bytes).map_err(Error::other)
 }
 
+fn chunk(file: &File, args: &Value) -> Result<Value> {
+    let offset = args["offset"].as_u64().unwrap_or(0);
+    let limit = args["chunk_bytes"].as_u64().unwrap_or(LIMIT);
+    let size = file.metadata()?.len();
+    if offset > size || !(4..=LIMIT).contains(&limit) {
+        return Err(Error::other("invalid byte offset or chunk size"));
+    }
+    let mut bytes = vec![0; (size - offset).min(limit) as usize];
+    file.read_exact_at(&mut bytes, offset)?;
+    // A split code point belongs to the next page. Reject actual bad UTF-8
+    // and offsets into continuation bytes instead of silently replacing text.
+    let text = match std::str::from_utf8(&bytes) {
+        Ok(text) => text,
+        Err(e) if e.error_len().is_none() && offset + (bytes.len() as u64) < size => {
+            std::str::from_utf8(&bytes[..e.valid_up_to()]).map_err(Error::other)?
+        }
+        Err(e) => return Err(Error::other(e)),
+    };
+    let next = offset + text.len() as u64;
+    Ok(json!({"content":text, "file_bytes":size, "next_offset":(next < size).then_some(next)}))
+}
+
 fn replace(parent: &File, name: &CStr, bytes: &[u8], mode: u32) -> Result<()> {
     if bytes.len() as u64 > LIMIT {
         return Err(Error::other("write exceeds 32 KiB"));
@@ -172,6 +195,12 @@ fn replace(parent: &File, name: &CStr, bytes: &[u8], mode: u32) -> Result<()> {
 }
 
 pub fn run(root: &Path, name: &str, args: &Value) -> Result<Value> {
+    if name == "sys.fs.context" {
+        return context::search(root, args);
+    }
+    if name == "sys.fs.transfer" {
+        return context::transfer(root, args);
+    }
     if name == "sys.fs.index" {
         return index::build(root, args);
     }
@@ -200,6 +229,13 @@ pub fn run(root: &Path, name: &str, args: &Value) -> Result<Value> {
         )
     };
     let bytes = match name {
+        "sys.fs.read" if args.get("offset").is_some() || args.get("chunk_bytes").is_some() => {
+            return chunk(
+                file.as_ref()
+                    .ok_or_else(|| Error::other("file not found"))?,
+                args,
+            );
+        }
         "sys.fs.read" => return Ok(json!({"content":content()?})),
         "sys.fs.write" => required(args, "content")?.as_bytes().to_vec(),
         "sys.fs.patch" => {

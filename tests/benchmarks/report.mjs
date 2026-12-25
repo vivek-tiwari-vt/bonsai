@@ -26,7 +26,7 @@ for (const [key, rows] of byTest) {
   const summary = {test:key, passed:passed.length, total:rows.length};
   if (passed.length < rows.length) process.exitCode = 1;
   for (const field of new Set(rows.flatMap(Object.keys))) {
-    if (!/(Ms|Bytes|droppedEvents)$/.test(field)) continue;
+    if (!/(Ms|Bytes|droppedEvents|MiBps)$/.test(field) || field === "intervalMs") continue;
     const samples = rows.map(r => r[field]).filter(Number.isFinite);
     if (!samples.length) continue;
     summary[field] = [0.5, 0.95, 1].map(p => Number(percentile(samples,p).toFixed(3)));

@@ -3,6 +3,11 @@ test "$(cat /proc/1/comm)" = agentd
 if [ -e /sys/class/rtc/rtc0 ]; then test "$(date +%s)" -gt 1700000000; fi
 test -S /run/agentos/mcp.sock
 test -s /run/agentos/recorder.pid
+test "$(cat /proc/sys/kernel/dmesg_restrict)" = 1
+test "$(cat /proc/sys/kernel/kptr_restrict)" = 2
+test "$(cat /proc/sys/kernel/unprivileged_bpf_disabled)" = 1
+test "$(cat /proc/sys/fs/protected_hardlinks)" = 1
+test "$(cat /proc/sys/fs/protected_symlinks)" = 1
 agentctl mode set headless
 if [ ! -b /dev/vdb ] && agentctl mode set headful 2>/dev/null; then exit 1; fi
 grep -q ' / squashfs ro,' /proc/mounts
@@ -27,6 +32,9 @@ AGENT_PIDS=12 AGENT_MEMORY_BYTES=33554432 AGENT_CPU_US=30000 agentd run /bin/sh 
     test ! -e /sys/class/net/eth0
     if ip link show eth0 2>/dev/null; then exit 1; fi
     grep -q "^NoNewPrivs:[[:space:]]*1" /proc/self/status
+    grep -q "^Seccomp:[[:space:]]*2" /proc/self/status
+    grep -q "^CapEff:[[:space:]]*0*$" /proc/self/status
+    if dmesg >/dev/null 2>&1; then exit 1; fi
     group=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
     test "$(cat "$group/pids.max")" = 12
     test "$(cat "$group/memory.max")" = 33554432

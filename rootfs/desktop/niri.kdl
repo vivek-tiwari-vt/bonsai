@@ -1,9 +1,13 @@
 spawn-at-startup "/usr/bin/semantic-desktop" "--socket" "/run/user/ui.sock" "--catalog" "/etc/bonsai/apps.json"
+hotkey-overlay {
+    skip-at-startup
+}
 layout {
     gaps 12
-    default-column-width { proportion 0.62; }
+    default-column-width { proportion 1.0; }
 }
 binds {
+    Mod+Shift+Slash { show-hotkey-overlay; }
     Mod+Return { spawn "foot"; }
     Mod+Left { focus-column-left; }
     Mod+Right { focus-column-right; }

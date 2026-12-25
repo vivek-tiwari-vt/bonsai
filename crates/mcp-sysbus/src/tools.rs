@@ -9,8 +9,15 @@ use std::time::Duration;
 
 const UI: &str = "/run/agentos/ui.sock";
 
-pub fn list() -> Vec<Value> {
-    schemas(Path::new(UI).exists())
+pub fn list() -> &'static [Value] {
+    // Avoid rebuilding all JSON schemas on every request, while tracking live desktop changes.
+    static HEADLESS: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    static HEADFUL: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    if Path::new(UI).exists() {
+        HEADFUL.get_or_init(|| schemas(true))
+    } else {
+        HEADLESS.get_or_init(|| schemas(false))
+    }
 }
 
 pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
@@ -46,8 +53,13 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
         json!({"snapshot":s,"count":i}),
         &["snapshot"],
     );
+    add(
+        "sys.state.diff",
+        "Return byte changes, or summary:true for paths, types and before/after sizes only. Summary limit defaults to 100.",
+        json!({"branch":s,"summary":{"type":"boolean","default":false},"limit":i}),
+        &["branch"],
+    );
     for (tool, desc) in [
-        ("sys.state.diff", "Return byte changes"),
         ("sys.state.commit", "Promote branch and discard active view"),
         ("sys.state.discard", "Drop uncommitted branch"),
     ] {
@@ -74,6 +86,7 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
             desc,
             json!({"program":s,"args":{"type":"array","items":s},"branch":s,"idle_ms":i,
                    "memory_request_bytes":{"type":"integer","minimum":1048576,"description":"Expected usage. Default 8 MiB or the explicit memory limit."},
+                   "memory_profile":{"type":"string","maxLength":64,"description":"Opt into peak-based reservations for repeated jobs with this workload name. Explicit budgets override predictions."},
                    "memory_limit_bytes":{"type":"integer","minimum":1048576,"description":"Cgroup RAM limit. Default 64 MiB, bounded by the guest budget."},
                    "egress":{"type":"boolean","default":false,"description":"Grant access to the host credential broker for this session"}}),
             &["program"],
@@ -105,8 +118,9 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
     }
     add(
         "sys.fs.read",
-        "Read UTF-8 file up to 32 KiB",
-        json!({"path":s,"branch":s}),
+        "Read UTF-8 file up to 32 KiB, or pass byte offset 0 and follow next_offset for larger files. Start at a character boundary.",
+        json!({"path":s,"branch":s,"offset":{"type":"integer","minimum":0},
+            "chunk_bytes":{"type":"integer","minimum":4,"maximum":32768}}),
         &["path"],
     );
     add(
@@ -114,6 +128,20 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
         "Atomically replace workspace file",
         json!({"path":s,"branch":s,"content":s}),
         &["path", "content"],
+    );
+    let strings = json!({"type":"array","items":s,"minItems":1,"maxItems":64});
+    add(
+        "sys.fs.transfer",
+        "Read up to 64 paths in order. Supply matching contents to write UTF-8 files, atomic per file only. Use a branch for group rollback.",
+        json!({"paths":strings,"contents":strings,"branch":s}),
+        &["paths"],
+    );
+    add(
+        "sys.fs.context",
+        "List paths recursively or supply a literal query for matching lines. Filter by path_contains or directory. Check truncated and skipped before inferring absence.",
+        json!({"directory":s,"query":s,"path_contains":s,"branch":s,"limit":i,
+               "offset":{"type":"integer","minimum":0},"include_hidden":{"type":"boolean","default":false}}),
+        &[],
     );
     add(
         "sys.fs.patch",
@@ -224,6 +252,19 @@ fn state(name: &str, args: &Value) -> Result<Value> {
                 &number(args, "count", 1)?.to_string(),
             ]))?;
             Ok(json!({"branches":output.lines().collect::<Vec<_>>()}))
+        }
+        "sys.state.diff" if args["summary"] == true => {
+            let output = command(cmd.args([
+                "branch",
+                "diff",
+                required(args, "branch")?,
+                "--summary",
+                &number(args, "limit", 100)?.to_string(),
+            ]))?;
+            serde_json::from_str(&output).map_err(Error::other)
+        }
+        "sys.state.diff" if args.get("limit").is_some() => {
+            Err(Error::other("limit requires summary:true"))
         }
         _ => {
             let op = name.strip_prefix("sys.state.").unwrap();

@@ -39,3 +39,30 @@ These decisions are engineering judgments. Projects in this table were reviewed 
 2. Replay measured command memory traces into the scheduler. Compare rejection rate, peak memory, latency and OOM counts for compiler, browser and language-server mixes. Use a bounded queue with cancellation only if retry traffic is material.
 3. Estimate a per-task context budget. Return changed paths and test failures first, then fetch selected hunks by identifier. Test on held-out repairs and compare completion quality with full context. [Anthropic’s context engineering guidance](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents)
 4. Run an opt-in local inference comparison with the same model, quantization, prompt lengths and output lengths. Record first-token latency, decode throughput, peak physical memory and tool success. Do not report subprocess concurrency as model throughput.
+
+## What if Bonsai could prevent unnecessary work?
+
+The most useful starting point is a failed test. A fast VM saves milliseconds. Avoiding a patch for an issue that cannot be reproduced can save a full review cycle.
+
+| Question | Available now | How to tell whether it helps |
+| --- | --- | --- |
+| What if the agent has to demonstrate the bug before changing anything? | [Regression mode](scheduling.md) runs an operator's check twice on separate original copies when it fails, compares candidate edits on clean branches and promotes only allowed files. | Record skipped fixes, time to first reproduction and regressions found by a separate held-out suite. |
+| What if the next agent can pick up where the last one stopped without rereading every file? | [Change summaries and paged reads](context.md) give the new agent changed paths and sizes first. It can fetch only the lines it needs. | Compare input bytes, model tokens and completion rate on the same repairs. |
+| What if every worker can reuse the same dependency installation? | [Read-only dependency disks](dependency-cache.md) and a [host model](inference.md) share immutable inputs or a model service without sharing writable workspaces. | Include hashing and model load time. Measure total host memory and time to passing tests across parallel VMs. |
+| What if a large job could warn the next worker before it starts? | [Profiled reservations](scheduling.md) use recent cgroup peaks. Frozen sessions stay charged. | Compare successful jobs per minute and out-of-memory kills under mixed loads. |
+
+### Next prototypes, in order
+
+1. **Resume a task with evidence.** [Check handoffs](../README.md#hand-off-a-check-to-another-agent) now record input and runtime hashes plus changed paths and reject stale requests. Extend that to a persistent checkpoint ID, allowed paths and failing test IDs. Measure whether an agent after compaction picks the same next test as the original agent. [Developer report on context loss](https://github.com/openai/codex/issues/14347)
+2. **Suggest which tests to rerun.** Have the host associate observed input files with previous test runs. Rerun consumers of changed inputs first. Missing coverage, a toolchain change or incomplete telemetry must select the full suite. Compare against running everything on held-out commits before ever using a reduced suite as a gate.
+3. **Stop a runaway task without losing the work.** Give each task a host-owned wall-time and output budget. Freeze it when it crosses the budget, surface the last successful test and ask the operator to resume or discard. A frozen cgroup still consumes RAM. Use admission control before launching its replacement. [Developer report on memory use](https://github.com/anthropics/claude-code/issues/23883)
+4. **Show the smallest permission change that would unblock a job.** Convert an observed broker denial into a preview of one destination, method, byte cap and expiry. Require an operator grant and rerun in a fresh branch. Keep credentials on the host. Measure broad permissions avoided and time spent reviewing requests.
+
+These four prototypes are proposals. They can begin in the host controller without adding a database, language server or model runtime to the boot image.
+
+## Security integrations tested or reviewed
+
+- [NVIDIA SkillSpector](https://github.com/NVIDIA/SkillSpector) is integrated at packaging time with network disabled. NVIDIA documents that static analysis can otherwise send dependency information to OSV. A clean scan grants no runtime access.
+- [Anthropic sandbox-runtime](https://github.com/anthropics/sandbox-runtime) is useful for selected host commands. On this Mac, 0.0.84 allowed a temporary output file and denied a synthetic read and write under an explicitly blocked directory. The npm installation occupied about 19 MiB. This narrow filesystem test supplies no network or cross-platform evidence. Keep it optional outside the guest. Configure explicit read restrictions before using it.
+- [Cloudflare security-audit-skill](https://github.com/cloudflare/security-audit-skill) describes an agent review workflow. Keep it separate from enforcement and outside automatic boot or skill ingestion. Treat review findings as input to human decisions.
+- Both guest kernels enable strong stack protection, hardened user copies and fortification. A [job filter](../crates/agentd/src/guard.rs) denies selected privileged operations. A denylist only covers the listed calls. Keep namespace separation, cgroup limits and VM isolation. See [Linux kernel self-protection](https://docs.kernel.org/security/self-protection.html) and [seccomp filter guidance](https://docs.kernel.org/userspace-api/seccomp_filter.html).

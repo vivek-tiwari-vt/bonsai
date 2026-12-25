@@ -1,0 +1,1 @@
+{"vms":2,"roundTrips":2,"results":[{"model":"qwen2.5-coder:0.5b","firstTextMs":1341.85,"totalMs":1478.52,"promptTokens":39,"outputTokens":11,"decodeMs":114.334707,"truncated":false},{"model":"qwen2.5-coder:0.5b","firstTextMs":1341.36,"totalMs":1483.08,"promptTokens":39,"outputTokens":11,"decodeMs":126.107499,"truncated":false}]}

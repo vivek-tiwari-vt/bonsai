@@ -1,5 +1,7 @@
 # Bonsai ARM64 benchmark results
 
+Historical measurements. See [the latest results](../v3/README.md).
+
 **The optimized launcher passed 310 of 312 strict fresh boots.** Two 100-boot runs after installation and a ten-boot run with idle gaps all stayed below 100 ms. The first execution of the new QEMU binary and an independent verification launch missed the deadline. One other slow boot occurred in the separate, interleaved comparison. A universal sub-100 ms claim would be inaccurate.
 
 The static root disk is 2,170,880 bytes. Adding the 8,587,272-byte kernel brings the boot artifacts to 10,758,152 bytes. The static init is 528,704 bytes and is already part of the root disk. Median guest usage in the two installed runs was 14.40 MB. Median QEMU RSS was 68.14 MB and includes resident guest pages. Do not add the two measurements.

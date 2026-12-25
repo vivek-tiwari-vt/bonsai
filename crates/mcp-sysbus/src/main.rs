@@ -127,15 +127,19 @@ fn respond(registry: &jobs::Registry, state: &mut u8, request: Value) -> Option<
             let Some(name) = params["name"].as_str() else {
                 return Some(error(id, -32602, "Missing tool name"));
             };
-            let Some(schema) = tools::list().into_iter().find(|t| t["name"] == name) else {
+            let Some(schema) = tools::list().iter().find(|t| t["name"] == name) else {
                 return Some(error(id, -32602, "Unknown tool"));
             };
             let empty = json!({});
             let args = params.get("arguments").unwrap_or(&empty);
-            if !valid(&schema, args) {
+            if !valid(schema, args) {
                 return Some(error(id, -32602, "Invalid tool arguments"));
             }
             match tools::call(registry, name, args) {
+                // Structured clients can explicitly waive the duplicate text payload.
+                Ok(data) if params["_meta"]["bonsai.dev/structuredOnly"] == true => {
+                    json!({"content":[],"structuredContent":data,"isError":false})
+                }
                 Ok(data) => {
                     json!({"content":[{"type":"text","text":data.to_string()}],"structuredContent":data,"isError":false})
                 }
@@ -147,11 +151,13 @@ fn respond(registry: &jobs::Registry, state: &mut u8, request: Value) -> Option<
     Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
 }
 
-fn connection(mut output: UnixStream, registry: jobs::Registry) -> Result<()> {
+fn connection(output: UnixStream, registry: jobs::Registry) -> Result<()> {
     let timeout = Some(Duration::from_secs(120));
     output.set_read_timeout(timeout)?;
     output.set_write_timeout(timeout)?;
     let mut input = BufReader::new(output.try_clone()?);
+    // Coalesce JSON fragments into socket writes while flushing each complete reply.
+    let mut output = io::BufWriter::new(output);
     let mut state = 0;
     loop {
         let bytes = frame(&mut input)?;
@@ -163,22 +169,35 @@ fn connection(mut output: UnixStream, registry: jobs::Registry) -> Result<()> {
             Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
         };
         if let Some(msg) = result {
-            writeln!(output, "{msg}")?;
+            serde_json::to_writer(&mut output, &msg)?;
+            output.write_all(b"\n")?;
+            output.flush()?;
         }
     }
+}
+
+fn bind_ready(path: &Path) -> Result<UnixListener> {
+    // PID 1 treats existence as readiness. bind creates the inode before listen.
+    let pending = path.with_extension("pending");
+    let listener = UnixListener::bind(&pending)?;
+    let published = fs::set_permissions(&pending, fs::Permissions::from_mode(0o600))
+        // Publish without replacing a live server if this is a second launch.
+        .and_then(|()| fs::hard_link(&pending, path));
+    let _ = fs::remove_file(pending);
+    published?;
+    Ok(listener)
 }
 
 fn serve(path: &Path) -> Result<()> {
     let jobs = jobs::registry(std::env::var("BONSAI_MAX_JOBS").ok().as_deref())?;
     // Create the socket private from the first instant, before any client threads exist.
     let mask = unsafe { libc::umask(0o077) };
-    let listener = UnixListener::bind(path);
+    let listener = bind_ready(path);
     // Restore before spawning agentd. It creates directories the session UID must traverse.
     unsafe {
         libc::umask(mask);
     }
     let listener = listener?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
     jobs::start_monitor(&jobs);
     println!("AGENTOS_MCP_READY");
     for accepted in listener.incoming() {
@@ -225,6 +244,23 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn published_socket_accepts_early_clients_and_rejects_replacement() {
+        let dir = std::env::temp_dir().join(format!("bonsai-bind-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("mcp.sock");
+        let listener = bind_ready(&path).unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(bind_ready(&path).is_err());
+        assert!(!path.with_extension("pending").exists());
+        let _client = UnixStream::connect(&path).unwrap();
+        listener.accept().unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn capability_grants_and_desktop_modes_are_typed() {

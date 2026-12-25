@@ -3,7 +3,7 @@ set -eu
 mkdir -p build
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
-for dir in bin sbin usr/bin usr/sbin etc dev proc sys run tmp base lib/agentos desktop models; do
+for dir in bin sbin usr/bin usr/sbin etc dev proc sys run tmp base lib/agentos desktop models deps; do
     mkdir -p "$root/$dir"
 done
 install -m 755 "$GUEST_BIN/agentd" "$root/sbin/agentd"

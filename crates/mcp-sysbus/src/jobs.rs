@@ -1,12 +1,13 @@
 //! Bounded session registry. Only agentd may start workloads.
 mod memory;
 use crate::{Result, number, optional, required};
-use memory::Budget;
+use memory::{Budget, Profile};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Error, Read};
 use std::os::unix::fs::MetadataExt;
+use std::os::unix::net::UnixDatagram;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -36,6 +37,7 @@ fn drain(mut pipe: impl Read + Send + 'static) -> (Output, thread::JoinHandle<()
 struct Job {
     child: Child,
     budget: Budget,
+    profile: Option<Profile>,
     output: Output,
     error: Output,
     readers: Vec<thread::JoinHandle<()>>,
@@ -74,6 +76,9 @@ impl Job {
         if self.status.is_none() {
             self.status = self.child.try_wait()?;
             if self.status.is_some() {
+                if let Some(profile) = &mut self.profile {
+                    profile.finish();
+                }
                 for reader in self.readers.drain(..) {
                     let _ = reader.join();
                 }
@@ -98,6 +103,11 @@ impl Job {
             "stderr":String::from_utf8_lossy(&self.error.lock().unwrap()),
             "freeze_error":self.freeze_error
         });
+        if let Some(profile) = &self.profile {
+            fields["memory_profile"] = json!(profile.name);
+            fields["memory_peak_bytes"] = json!(profile.peak);
+            fields["memory_history_samples"] = json!(profile.samples);
+        }
         if live {
             fields["cpu_us"] = json!(vm_freezer::cpu_us(&group).ok());
             fields["memory_bytes"] = json!(self.memory_current());
@@ -107,7 +117,12 @@ impl Job {
         fields
     }
 
-    fn start(args: &Value, idle: Duration, budget: Budget) -> Result<Self> {
+    fn start(
+        args: &Value,
+        idle: Duration,
+        budget: Budget,
+        mut profile: Option<Profile>,
+    ) -> Result<Self> {
         let mut cmd = Command::new("/sbin/agentd");
         cmd.arg("run");
         if let Some(id) = optional(args, "branch")? {
@@ -133,14 +148,24 @@ impl Job {
                 );
             }
         }
+        cmd.env_clear();
+        if let Some(p) = &mut profile {
+            let (sender, receiver) = UnixDatagram::pair()?;
+            receiver.set_nonblocking(true)?;
+            p.metrics = Some(receiver);
+            cmd.env("AGENT_REPORT_PEAK", "1")
+                .stdin(std::os::fd::OwnedFd::from(sender));
+        } else {
+            cmd.stdin(Stdio::null());
+        }
         let child = cmd
-            .env_clear()
             .env("AGENT_MEMORY_BYTES", budget.limit.to_string())
-            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        Ok(Self::track(child, idle, budget))
+        let mut job = Self::track(child, idle, budget);
+        job.profile = profile;
+        Ok(job)
     }
 
     fn track(mut child: Child, idle: Duration, budget: Budget) -> Self {
@@ -149,6 +174,7 @@ impl Job {
         Self {
             child,
             budget,
+            profile: None,
             output,
             error,
             readers: vec![a, b],
@@ -189,9 +215,9 @@ fn registry_with_limit(setting: Option<&str>, descriptors: libc::rlim_t) -> Resu
         .ok()
         .filter(|n| (1..=128).contains(n))
         .ok_or_else(|| Error::other("BONSAI_MAX_JOBS must be between 1 and 128"))?;
-    // Two read pipes per job, plus the listener, eight clients, ephemeral
+    // Two read pipes and an optional telemetry socket per job, plus listener, eight clients, ephemeral
     // spawn pipes and workspace/metrics reads. Don't raise inherited limits.
-    let needed = 2 * active_limit + 64;
+    let needed = 3 * active_limit + 64;
     if descriptors < needed as libc::rlim_t {
         return Err(Error::other(format!(
             "BONSAI_MAX_JOBS={active_limit} requires at least {needed} file descriptors"
@@ -261,12 +287,12 @@ fn job_limits_are_bounded() {
         (Some("100"), 100, 128),
         (Some("128"), 128, 128),
     ] {
-        let registry = registry_with_limit(value, 320).unwrap();
+        let registry = registry_with_limit(value, 448).unwrap();
         let jobs = registry.lock().unwrap();
         assert_eq!(jobs.active_limit, active);
         assert_eq!(jobs.retained_limit, retained);
     }
-    assert!(registry_with_limit(Some("128"), 319).is_err());
+    assert!(registry_with_limit(Some("128"), 447).is_err());
     for invalid in ["", "0", "-1", "1.5", "129", "unlimited"] {
         assert!(registry_with_limit(Some(invalid), 320).is_err());
     }
@@ -305,8 +331,9 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
         if !(50..=60_000).contains(&ms) {
             return Err(Error::other("idle_ms must be between 50 and 60000"));
         }
-        let budget = jobs.memory()?.admit(args)?;
-        let job = Job::start(args, Duration::from_millis(ms), budget)?;
+        let profile = jobs.profile(args)?;
+        let budget = jobs.memory()?.admit(args, profile.as_ref())?;
+        let job = Job::start(args, Duration::from_millis(ms), budget, profile)?;
         if jobs.jobs.len() >= jobs.retained_limit {
             if let Some(id) = jobs
                 .jobs

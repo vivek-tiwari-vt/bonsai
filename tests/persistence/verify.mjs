@@ -11,7 +11,7 @@ const disk = dir + "/state.img";
 const launch = ["tests/boot_bench/qemu.sh", "persistent"];
 const env = {
   ...process.env, WORKSPACE_IMAGE:disk, ROOTFS_IMAGE:"build/rootfs.squashfs",
-  DESKTOP_IMAGE:"", MODELS_IMAGE:"", MCP_SOCKET:"", EGRESS_SOCKET:"", AUDIT_SOCKET:"",
+  DESKTOP_IMAGE:"", MODELS_IMAGE:"", DEPS_SHA256:"", MCP_SOCKET:"", EGRESS_SOCKET:"", AUDIT_SOCKET:"",
   GUEST_RAM:"128M",
 };
 function rejectDisk(path, reason) {
@@ -117,7 +117,9 @@ try {
   // Fill every MMIO slot in the compact HVF launcher. Require the desktop
   // and model fixtures only for acceptance, keeping the basic test headless.
   if (process.argv.includes("--all-disks")) {
+    const digest = process.argv[process.argv.indexOf("--all-disks")+1];
     await session({
+      ...(digest ? {DEPS_SHA256:digest} : {}),
       WORKSPACE_IMAGE:disk, GUEST_RAM:"768M", MODELS_IMAGE:"build/test-models.squashfs",
       DESKTOP_IMAGE:"build/desktop.squashfs",
     }, async call => {
@@ -126,6 +128,12 @@ try {
       const model = await call("sys.proc.run", {program:"/bin/sh",
         args:["-ec","test -s /models/weights && test ! -w /models/weights"]});
       assert.equal(model.exit_code, 0, model.stderr);
+      if (digest) {
+        const deps = await call("sys.proc.run", {program:"/bin/sh",
+          args:["-ec","test -s /deps/calculator.js && test ! -w /deps/calculator.js"]});
+        assert.equal(deps.exit_code,0,deps.stderr);
+        console.log("BONSAI_DEPS_WITH_WORKSPACE_OK");
+      }
       await call("sys.mode.set", {mode:"headful", backend:"virtual"});
       assert((await call("sys.ui.get_tree")).nodes.length > 0);
       await call("sys.mode.set", {mode:"headless"});

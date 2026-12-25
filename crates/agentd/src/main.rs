@@ -1,5 +1,6 @@
 //! Agent OS guest init. The serial console is a trusted recovery shell.
 mod egress;
+mod guard;
 mod session;
 use std::ffi::CStr;
 use std::io::{self, Error};
@@ -45,6 +46,17 @@ fn setup() -> io::Result<()> {
     let restricted = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
     // The kernel mounts devtmpfs before PID 1 to provide /dev/console.
     mount(c"/proc", c"proc", restricted, c"")?;
+    // Apply before starting any service or untrusted job. The tiny kernel
+    // otherwise permits unprivileged kernel logs and exposes kernel addresses.
+    for (path, value) in [
+        ("/proc/sys/kernel/dmesg_restrict", "1"),
+        ("/proc/sys/kernel/kptr_restrict", "2"),
+        ("/proc/sys/kernel/unprivileged_bpf_disabled", "1"),
+        ("/proc/sys/fs/protected_hardlinks", "1"),
+        ("/proc/sys/fs/protected_symlinks", "1"),
+    ] {
+        fs::write(path, value)?;
+    }
     mount(c"/sys", c"sysfs", restricted, c"")?;
     mount(c"/sys/kernel/tracing", c"tracefs", restricted, c"")?;
     fs::create_dir_all("/dev/pts")?;
@@ -67,20 +79,36 @@ fn setup() -> io::Result<()> {
         c"mode=1777",
     )?;
     // Optional disks change the order of VirtIO block devices.
-    let required = fs::read_to_string("/proc/cmdline")?
+    let args = fs::read_to_string("/proc/cmdline")?;
+    let required = args
         .split_ascii_whitespace()
         .any(|arg| arg == "bonsai.workspace=required");
+    let want_deps = args
+        .split_ascii_whitespace()
+        .any(|arg| arg == "bonsai.deps=required");
+    let mut deps = false;
     let mut persistent = false;
     for (name, device) in [
         ("vdb", c"/dev/vdb"),
         ("vdc", c"/dev/vdc"),
         ("vdd", c"/dev/vdd"),
+        ("vde", c"/dev/vde"),
     ] {
         let path = format!("/sys/block/{name}/serial");
         if !fs::exists(&path)? {
             continue;
         }
         match fs::read_to_string(path)?.trim() {
+            "bonsai-deps" if want_deps && !deps => {
+                mount_source(
+                    device,
+                    c"/deps",
+                    c"squashfs",
+                    restricted | libc::MS_RDONLY,
+                    c"",
+                )?;
+                deps = true;
+            }
             "bonsai-models" => mount_source(
                 device,
                 c"/models",
@@ -107,6 +135,9 @@ fn setup() -> io::Result<()> {
             }
             _ => {}
         }
+    }
+    if want_deps && !deps {
+        return Err(Error::other("required dependency disk missing"));
     }
     if required && !persistent {
         return Err(Error::other("required workspace disk missing"));

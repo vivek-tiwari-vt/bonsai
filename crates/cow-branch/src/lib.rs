@@ -1,7 +1,7 @@
 //! Guest-local OverlayFS checkpoints with an optional dedicated layer volume.
 mod diff;
 mod storage;
-pub use diff::diff;
+pub use diff::{diff, summary};
 pub use storage::{list, sync};
 
 use std::ffi::CString;

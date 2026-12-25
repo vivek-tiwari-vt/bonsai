@@ -31,7 +31,7 @@ build/desktop.squashfs: $(wildcard rootfs/desktop/*.sh rootfs/desktop/*.c rootfs
 workstation: workstation-kernel image desktop-image
 
 .PHONY: verify-workstation verify-codex stress-codex verify
-verify: check verify-boot-ram verify-branch-rollback verify-zero-trust verify-mcp verify-external-mcp verify-models verify-desktop verify-compat verify-integrated verify-persistence verify-scheduling verify-audit verify-review
+verify: check verify-boot-ram verify-branch-rollback verify-zero-trust verify-mcp verify-external-mcp verify-models verify-desktop verify-compat verify-integrated verify-persistence verify-scheduling verify-audit verify-review verify-context verify-select verify-inference verify-kvm-runner
 
 .PHONY: verify-firecracker verify-firecracker-nested verify-persistence verify-scheduling verify-audit verify-review verify-http
 verify-firecracker-nested: all
@@ -44,8 +44,39 @@ verify-firecracker: all
 verify-persistence: all tests/external_mcp/node_modules/.package-lock.json
 	ENGINE=$(ENGINE) ACCEL=$(ACCEL) node tests/persistence/verify.mjs
 
-verify-scheduling verify-audit verify-review: all tests/external_mcp/node_modules/.package-lock.json
+verify-scheduling verify-audit verify-review verify-select: all tests/external_mcp/node_modules/.package-lock.json
 	ACCEL=$(ACCEL) node tests/external_mcp/$(@:verify-%=%).mjs
+
+.PHONY: verify-context verify-select verify-inference verify-kvm-runner verify-cache verify-skills desktop-preview benchmark-firecracker benchmark-compression
+verify-context: all tests/external_mcp/node_modules/.package-lock.json
+	ACCEL=$(ACCEL) node tests/external_mcp/context.mjs > build/context.jsonl
+	node tests/benchmarks/report.mjs build/context.jsonl
+
+verify-inference: tests/external_mcp/node_modules/.package-lock.json
+	node tests/inference/verify.mjs
+
+verify-kvm-runner:
+	node --test tests/firecracker/benchmark.test.mjs
+
+benchmark-firecracker: all
+	$(HOST_CARGO) build --locked --release -p vm-freezer
+	VM_FREEZER=build/host-target/release/vm-freezer BOOT_RUNS=$(or $(BOOT_RUNS),100) RESTORE_RUNS=$(or $(RESTORE_RUNS),20) node tests/firecracker/benchmark.mjs > build/firecracker.jsonl || { if test -s build/firecracker.jsonl; then node tests/benchmarks/report.mjs build/firecracker.jsonl; fi; exit 1; }
+	node tests/benchmarks/report.mjs build/firecracker.jsonl
+
+verify-cache: kernel developer-image tests/external_mcp/node_modules/.package-lock.json
+	ENGINE=$(ENGINE) ACCEL=$(ACCEL) node tests/external_mcp/cache.mjs
+
+verify-skills: builder tests/external_mcp/node_modules/.package-lock.json
+	ENGINE=$(ENGINE) sh tools/build-scanner.sh
+	ENGINE=$(ENGINE) node tests/external_mcp/cache.mjs --skill
+
+desktop-preview: all desktop-image tests/external_mcp/node_modules/.package-lock.json
+	ACCEL=$(ACCEL) node tests/desktop/calibration.mjs --preview
+
+benchmark-compression: all tests/external_mcp/node_modules/.package-lock.json
+	$(RUN) sh tests/benchmarks/compression.sh
+	ACCEL=$(ACCEL) GROUPS_TO_RUN=compression node tests/external_mcp/latency.mjs > build/compression.jsonl
+	node tests/benchmarks/report.mjs build/compression.jsonl
 
 verify-http: kernel developer-image broker tests/external_mcp/node_modules/.package-lock.json
 	ACCEL=$(ACCEL) PROXY=build/host-target/debug/examples/loopback tests/security_redteam/run.sh --http
@@ -186,8 +217,11 @@ verify-boot-series verify-prepared-boots: all build/bench
 # Use one dedicated ARM64 runner. Keep large image builds and timed suites serial.
 .PHONY: acceptance
 .NOTPARALLEL: acceptance
-acceptance: check verify-workstation verify-wine verify-codex verify-claude verify-oci baselines verify verify-http verify-firecracker-nested verify-compact verify-calibration
-	ENGINE=$(ENGINE) ACCEL=$(ACCEL) node tests/persistence/verify.mjs --all-disks
+.PHONY: verify-attachments
+verify-attachments: verify-models desktop-image developer-image tests/external_mcp/node_modules/.package-lock.json
+	ENGINE=$(ENGINE) ACCEL=$(ACCEL) node tests/external_mcp/cache.mjs --attachments
+
+acceptance: check verify-workstation verify-wine verify-codex verify-claude verify-oci baselines verify verify-http verify-firecracker-nested verify-compact verify-calibration verify-attachments benchmark-compression
 	$(RUN) cargo test -j1 --locked --workspace
 	$(RUN) cargo test -j1 --locked -p mcp-sysbus full_registry_reaps_completed_jobs -- --ignored
 	ACCEL=$(ACCEL) node tests/external_mcp/latency.mjs > build/latency.jsonl

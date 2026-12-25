@@ -12,10 +12,14 @@ notification. Use `tools/list` for the current schemas. Requests are capped at
 arguments return protocol errors. A failed command returns a tool result with
 `isError` set to true.
 
+- `sys.fs.context` searches live files by path or literal text, `sys.fs.transfer`
+  batches small text files, and `sys.state.diff` with `summary:true` returns
+  paths and byte counts. See [limits and examples](../../docs/context.md).
 - `sys.fs.read`, `write`, `patch` and `search` operate on relative paths under
   the active workspace or a selected branch. The helpers run through
   `agentd run` as the session UID. They reject symlinks, special files and
-  traversal, and limit text files to 32 KiB. Patch replaces one existing
+  traversal, and limit text files to 32 KiB by default. For larger reads,
+  supply `offset:0` and follow `next_offset` until null. Patch replaces one existing
   JSON Pointer node, e.g. `{"path":"data.json","pointer":"/items/0/name","value":"new"}`.
   Search with a path finds a substring in one file.
 - `sys.fs.index` takes `{"paths":["data.json","src/main.rs"]}` and an
@@ -100,6 +104,9 @@ editor launcher is the key whose value in `b` is `"Editor"`. The
 Mousepad, edit text and read it back.
 
 ## Scheduling by memory
+
+Pass a stable `memory_profile` string to opt into [peak-based reservations](../../docs/scheduling.md).
+Explicit budgets take precedence over historical peaks.
 
 `sys.proc.run` and `sys.proc.spawn` accept `memory_request_bytes` (expected
 usage) and `memory_limit_bytes` (the cgroup cap). Both must be at least

@@ -4,11 +4,6 @@ case ${QEMU_ARCH:-$(uname -m)} in
     arm64|aarch64)
         emulator=qemu-system-aarch64
         machine=virt,gic-version=3
-        # The bundled HVF build supports a smaller device tree. Six slots
-        # cover the NIC, serial controller, root and all three optional disks.
-        case "${QEMU:-}" in
-            */qemu-small/*) machine=$machine,virtio-mmio-transports=6 ;;
-        esac
         # The small direct-boot guest uses the device tree and VirtIO MMIO.
         # Keep the full address map and PCI interrupt controller for larger guests.
         if [ "${KERNEL:-build/kernel}" = build/kernel ]; then
@@ -42,7 +37,9 @@ case ${1:-} in
     persistent) workspace=${WORKSPACE_IMAGE:?persistent mode requires WORKSPACE_IMAGE} ;;
 esac
 set --
+slots=2 # OS and disconnected network interface
 if [ -n "${EGRESS_SOCKET:-}${MCP_SOCKET:-}${AUDIT_SOCKET:-}" ]; then
+    slots=$((slots+1))
     set -- "$@" -device "virtio-serial-$bus,id=ports"
 fi
 if [ -n "${AUDIT_SOCKET:-}" ]; then
@@ -66,11 +63,26 @@ case "${MAX_JOBS:-8}" in *[!0-9]*) echo 'Invalid job limit' >&2; exit 2 ;; esac
 set -- "$@" -drive "file=$rootfs,if=none,id=os,format=raw,readonly=on" \
     -device "virtio-blk-$bus,drive=os,serial=bonsai-os"
 storage=
-for id in desktop models workspace; do
+for id in desktop models deps workspace; do
     access=readonly=on
     case $id in
         desktop) image=${DESKTOP_IMAGE:-} ;;
         models) image=${MODELS_IMAGE:-} ;;
+        deps)
+            image=
+            if [ -n "${DEPS_SHA256:-}" ]; then
+                case "$DEPS_SHA256" in *[!0-9a-f]*) echo 'Invalid dependency digest' >&2; exit 2 ;; esac
+                [ "${#DEPS_SHA256}" = 64 ] || { echo 'Invalid dependency digest' >&2; exit 2; }
+                image="build/deps/$DEPS_SHA256.squashfs"
+                [ -f "$image" ] && [ ! -L "$image" ] || { echo 'Dependency image missing' >&2; exit 2; }
+                if command -v sha256sum >/dev/null; then
+                    digest=$(sha256sum < "$image")
+                else
+                    digest=$(shasum -a 256 < "$image")
+                fi
+                [ "${digest%% *}" = "$DEPS_SHA256" ] || { echo 'Dependency digest mismatch' >&2; exit 2; }
+                storage="bonsai.deps=required"
+            fi ;;
         workspace)
             image=$workspace
             if [ -n "$image" ]; then
@@ -79,10 +91,11 @@ for id in desktop models workspace; do
                     echo 'Expected a writable workspace image file' >&2; exit 2;
                 }
                 access=cache=writeback,file.locking=on
-                storage=bonsai.workspace=required
+                storage="$storage bonsai.workspace=required"
             fi ;;
     esac
     [ -n "$image" ] || continue
+    slots=$((slots+1))
     case "$image" in *,*) echo 'Invalid image path' >&2; exit 2 ;; esac
     disk="file=$image,if=none,id=$id,format=raw,$access"
     device="virtio-blk-$bus,drive=$id,serial=bonsai-$id"
@@ -93,9 +106,13 @@ for id in desktop models workspace; do
         set -- "$@" -drive "$disk" -device "$device"
     fi
 done
+# The bundled ARM VMM can skip empty buses and their guest device probes.
+case "${QEMU:-}:$bus" in
+    */qemu-small/*:device) machine=$machine,virtio-mmio-transports=$slots ;;
+esac
 # Deliberately leave the NIC disconnected. This is a root console.
 exec "${QEMU:-$emulator}" -machine "$machine" -accel "$accel" -cpu "$cpu" -m "${GUEST_RAM:-128M}" -smp "${VCPUS:-1}" \
-    -nodefaults -no-reboot -display none -serial "$serial" -nic none \
+    -no-user-config -nodefaults -no-reboot -display none -serial "$serial" -nic none \
     -kernel "${KERNEL:-build/kernel}" -device "virtio-net-$bus" \
     "$@" \
     -append "console=$console root=/dev/vda rootfstype=squashfs ro init=/sbin/agentd quiet panic=1 bonsai.console=$mode bonsai.max_jobs=${MAX_JOBS:-8} $storage"

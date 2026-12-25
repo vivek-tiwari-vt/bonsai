@@ -1,0 +1,64 @@
+// Protocol fixture only. Never emit its artificial timings as benchmark results.
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {benchmark} from "./benchmark.mjs";
+
+test("cold and restore samples require console evidence", async () => {
+  const dir = mkdtempSync("/tmp/bonsai-fixture-");
+  const firecracker = dir + "/vmm.mjs", freezer = dir + "/controller.mjs";
+  const script = (path, code) => writeFileSync(path, "#!/usr/bin/env node\n" + code, {mode:0o700});
+  try {
+    script(firecracker, `
+      import {createServer} from "node:net";
+      let state;
+      createServer(socket => socket.on("data", data => {
+        state = data.toString();
+        if (state === "start") {
+          if (process.argv[3].endsWith("cold2.sock")) process.stdout.write("AGENTOS_MCP_READY\\nagent");
+          setImmediate(() => process.stdout.write("agentos# "));
+        }
+      })).listen(process.argv[3]);
+      process.stdin.on("data", data => {
+        const command = data.toString();
+        process.stdout.write(command);
+        if (command.includes("claim=retained") && state === "start") process.stdout.write("FC_SEEDED\\nagentos# ");
+        if (command.includes("claim") && state === "restore" && process.argv[3].endsWith("restore1.sock")) {
+          process.stdout.write("FC_RESTORED\\n");
+        }
+        if (process.argv[3].endsWith("restore2.sock")) process.exit(1);
+      });
+    `);
+    script(freezer, `
+      import {connect} from "node:net";
+      import {writeFileSync, truncateSync, statSync} from "node:fs";
+      const [socket, op, a, b] = process.argv.slice(2);
+      if (op === "full") {
+        writeFileSync(a,"state");
+        writeFileSync(b,"");
+        truncateSync(b,128*1024*1024);
+      } else {
+        if (op === "start" && (statSync(b).mode & 0o222)) process.exit(2);
+        connect(socket).end(op);
+      }
+    `);
+    const rows = [];
+    const config = {boots:2, restores:2, image:firecracker, kernel:freezer, freezer, firecracker};
+    await benchmark(config, row => {
+      rows.push(row);
+      if (row.kind === "firecracker-cold" && row.round === 2) assert(!row.error, row.diagnostic || row.error);
+    });
+    assert.equal(rows.length,4);
+    assert.equal(rows[0].ok,false);
+    assert.match(rows[0].error,/MCP readiness/);
+    assert(rows[1].commandMs >= rows[1].shellMs && rows[1].shellMs >= rows[1].mcpMs);
+    assert.equal(rows[1].ok,rows[1].shellMs < 100);
+    assert.equal(rows[1].memoryBytes,128*1024*1024);
+    assert.equal(rows[2].ok,true);
+    assert(rows[2].commandMs >= rows[2].loadedMs);
+    assert.equal(rows[3].ok,false);
+    await assert.rejects(benchmark({...config,boots:0}, () => {}), /attempts/);
+  } finally {
+    rmSync(dir,{recursive:true,force:true});
+  }
+});

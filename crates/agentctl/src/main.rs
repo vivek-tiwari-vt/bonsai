@@ -51,6 +51,9 @@ fn main() -> io::Result<()> {
             }
         }
         ["branch", "diff", id] => cow::diff(id)?,
+        ["branch", "diff", id, "--summary", limit] => {
+            cow::summary(id, limit.parse().map_err(Error::other)?)?
+        }
         ["branch", "discard", id] => cow::discard(id)?,
         ["branch", "commit", id] => cow::commit(id)?,
         ["branch", "rollback", label] => cow::rollback(label)?,

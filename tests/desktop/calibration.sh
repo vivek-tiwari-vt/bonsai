@@ -38,6 +38,11 @@ complete
 echo PNG="$(head -c 24 "$png" | od -An -tx1 | tr -d ' \n')"
 echo BYTES="$(wc -c < "$png")"
 echo AFTER="$(ui get_tree '{}')"
+if [ "${PREVIEW:-}" = 1 ]; then
+    printf 'PREVIEW_PNG='
+    base64 "$png" | tr -d '\n'
+    echo
+fi
 agentctl mode set headless
 trap - EXIT
 printf 'CALIBRATION_%s\n' OK

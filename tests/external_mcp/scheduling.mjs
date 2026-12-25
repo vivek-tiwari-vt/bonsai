@@ -55,6 +55,35 @@ try {
   assert.equal(after.default_jobs_available, 8);
   console.log(JSON.stringify({reservation, frozenAvailable:frozen.admissible_bytes,
     deniedWhileFrozen:2, reclaimed:after.reserved_bytes === 0}));
+  await denied("sys.proc.run", {memory_profile:"bad label"}, /invalid memory_profile/);
+  const profile = {memory_profile:"build"};
+  const samples = [];
+  for (const size of [12, 1, 3, 16, 1, 2, 1, 2, 1, 1, 1, 1, 1]) {
+    const job = await call("sys.proc.run", {
+      ...profile, program:"/bin/sh", args:["-ec",
+        'test -z "$AGENT_REPORT_PEAK"; test "$(readlink /proc/self/fd/0)" = /dev/null; ' +
+        'dd if=/dev/zero of=/tmp/blob bs=1M count=' + size + ' 2>/dev/null'],
+    });
+    assert.equal(job.exit_code, 0, JSON.stringify(job));
+    const recent = samples.slice(-8).map(s => s.peak);
+    const expected = recent.length ? Math.max(8*mib, Math.floor(Math.max(...recent)*1.25)) : 64*mib;
+    assert.equal(job.memory_request_bytes, expected);
+    assert.equal(job.memory_history_samples, recent.length);
+    assert(job.memory_peak_bytes >= size*mib, JSON.stringify(job));
+    samples.push({size, peak:job.memory_peak_bytes, reserved:job.memory_request_bytes});
+  }
+  const run = (args={}) => call("sys.proc.run", {...profile,program:"/bin/true",...args});
+  assert.equal((await run({memory_profile:"independent"})).memory_request_bytes, 64*mib);
+  assert.equal((await run({memory_request_bytes:2*mib})).memory_request_bytes, 2*mib);
+  const live = await Promise.all(Array.from({length:8}, () => call("sys.proc.spawn", {
+    ...profile, program:"/bin/sleep", args:["30"], idle_ms:30000,
+  })));
+  assert.equal((await memory()).reserved_bytes, 64*mib);
+  for (const {id} of live) await call("sys.proc.stop", {id});
+  assert.equal((await memory()).reserved_bytes, 0);
+  assert.equal((await run({program:"/bin/false"})).exit_code, 1);
+  assert.equal((await run()).memory_request_bytes, 64*mib);
+  console.log(JSON.stringify({samples, simultaneous:live.length, reclaimed:true, failureFallback:true}));
 } finally {
   await client.close();
 }
