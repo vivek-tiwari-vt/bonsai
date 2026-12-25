@@ -12,19 +12,25 @@ assert(Number.isInteger(runs) && runs > 0);
 assert(Number.isInteger(interval) && interval >= 0 && interval <= 2147483647);
 // New paths, same signed binary. This cannot simulate a new link or host restart.
 const install = process.env.FRESH_INSTALL;
+const fixed = process.env.BONSAI_HVF;
 assert([undefined,"1","guest"].includes(install));
-if (install) assert(process.platform === "darwin" && process.env.QEMU && process.env.ACCEL === "hvf");
+if (install) assert(process.platform === "darwin" && (fixed || process.env.QEMU) && process.env.ACCEL === "hvf");
 for (let round = 1; round <= runs; round++) {
   if (round > 1 && interval) await wait(interval);
   const env = {...process.env, BOOT_RUNS:"1"};
   let dir;
   if (install) {
-    dir = mkdtempSync("build/qemu-small/install-");
+    dir = mkdtempSync(fixed ? "build/install-" : "build/qemu-small/install-");
     env.ROOTFS_IMAGE = dir+"/root.squashfs";
     try {
       if (install === "1") {
-        env.QEMU = dir+"/vmm";
-        execFileSync("/bin/cp",["-c",process.env.QEMU,env.QEMU]);
+        const key = fixed ? "BONSAI_HVF" : "QEMU";
+        env[key] = dir+"/vmm";
+        execFileSync("/bin/cp",["-c",process.env[key],env[key]]);
+        if (fixed) {
+          env.KERNEL = dir+"/kernel";
+          execFileSync("/bin/cp",["-c",process.env.KERNEL || "build/ram-kernel",env.KERNEL]);
+        }
       }
       execFileSync("/bin/cp",["-c",process.env.ROOTFS_IMAGE || "build/rootfs.squashfs",env.ROOTFS_IMAGE]);
     } catch (error) {
@@ -41,6 +47,7 @@ for (let round = 1; round <= runs; round++) {
   let diagnostic = "";
   proc.stderr.on("data", data => { diagnostic = (diagnostic + data).slice(-512); });
   const row = {kind:"strict", round, startedAt};
+  if (fixed) row.vmm = "fixed-hvf";
   if (install) row.freshInstall = install === "1" ? true : "guest";
   if (interval) row.intervalMs = interval;
   for await (const line of createInterface({input:proc.stdout})) {

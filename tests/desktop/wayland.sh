@@ -5,6 +5,7 @@ apk add --no-cache su-exec weston weston-backend-headless weston-shell-kiosk \
     wayland-libs-client wayland-libs-cursor libxkbcommon font-dejavu socat jq libseccomp-dev
 cc -Os -Wall -Wextra -Werror rootfs/desktop/session-guard.c -lseccomp \
     -o /usr/bin/bonsai-session-guard
+cc -Os -Wall -Wextra -Werror rootfs/desktop/catalog.c -o /usr/bin/bonsai-catalog
 export XDG_RUNTIME_DIR=/tmp/bonsai-user HOME=/tmp/bonsai-user/home
 mkdir -p "$HOME"
 chmod 700 "$XDG_RUNTIME_DIR"

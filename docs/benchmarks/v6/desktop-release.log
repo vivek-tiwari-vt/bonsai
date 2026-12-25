@@ -1,0 +1,95 @@
+qemu-system-aarch64: warning: nic virtio-net-device.0 has no peer
+AGENTOS_INIT_US=463
+AGENTOS_MCP_READY
+agentos#
+MemTotal:         761744 kB
+MemAvailable:     744016 kB
+agentos# AGENTOS_PROBE_OK
+agentos# BONSAI_DESKTOP_GUARD_OK
+desktop_guest_used_bytes=131743744
+BONSAI_DESKTOP_ISOLATION_OK
+AGENTOS_GTK_EDITOR_OK
+BONSAI_BROWSER_ISOLATION_OK
+BONSAI_EDITOR_ISOLATION_OK
+AGENTOS_WINDOWS_OK
+warn: wayland.c:1888: compositor does not implement the xdg-toplevel-icon protocol
+warn: wayland.c:2191: no decoration manager available - using CSDs unconditionally
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=51.919 mcp_ready_ms=49.647 launch_to_init_done_ms=43.550 init_us=463 guest_used_bytes=18153472 host_rss_kib=69712
+qemu-system-aarch64: warning: nic virtio-net-device.0 has no peer
+AGENTOS_INIT_US=652
+AGENTOS_MCP_READY
+agentos#
+MemTotal:         761748 kB
+MemAvailable:     744020 kB
+agentos# AGENTOS_PROBE_OK
+agentos# BONSAI_DESKTOP_GUARD_OK
+desktop_guest_used_bytes=132186112
+BONSAI_DESKTOP_ISOLATION_OK
+AGENTOS_GTK_EDITOR_OK
+BONSAI_BROWSER_ISOLATION_OK
+BONSAI_EDITOR_ISOLATION_OK
+AGENTOS_WINDOWS_OK
+warn: wayland.c:1888: compositor does not implement the xdg-toplevel-icon protocol
+warn: wayland.c:2191: no decoration manager available - using CSDs unconditionally
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=96.551 mcp_ready_ms=92.912 launch_to_init_done_ms=83.666 init_us=652 guest_used_bytes=18153472 host_rss_kib=69920
+qemu-system-aarch64: warning: nic virtio-net-device.0 has no peer
+AGENTOS_INIT_US=442
+AGENTOS_MCP_READY
+agentos#
+MemTotal:         761744 kB
+MemAvailable:     744268 kB
+agentos# AGENTOS_PROBE_OK
+agentos# BONSAI_DESKTOP_GUARD_OK
+desktop_guest_used_bytes=132603904
+BONSAI_DESKTOP_ISOLATION_OK
+AGENTOS_GTK_EDITOR_OK
+BONSAI_BROWSER_ISOLATION_OK
+BONSAI_EDITOR_ISOLATION_OK
+AGENTOS_WINDOWS_OK
+warn: wayland.c:1888: compositor does not implement the xdg-toplevel-icon protocol
+warn: wayland.c:2191: no decoration manager available - using CSDs unconditionally
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=51.474 mcp_ready_ms=50.167 launch_to_init_done_ms=45.666 init_us=442 guest_used_bytes=17895424 host_rss_kib=69856
+qemu-system-aarch64: warning: nic virtio-net-device.0 has no peer
+AGENTOS_INIT_US=433
+AGENTOS_MCP_READY
+agentos#
+MemTotal:         761744 kB
+MemAvailable:     744268 kB
+agentos# AGENTOS_PROBE_OK
+agentos# BONSAI_DESKTOP_GUARD_OK
+desktop_guest_used_bytes=131665920
+BONSAI_DESKTOP_ISOLATION_OK
+AGENTOS_GTK_EDITOR_OK
+BONSAI_BROWSER_ISOLATION_OK
+BONSAI_EDITOR_ISOLATION_OK
+AGENTOS_WINDOWS_OK
+warn: wayland.c:1888: compositor does not implement the xdg-toplevel-icon protocol
+warn: wayland.c:2191: no decoration manager available - using CSDs unconditionally
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=51.547 mcp_ready_ms=50.499 launch_to_init_done_ms=45.685 init_us=433 guest_used_bytes=17895424 host_rss_kib=69776
+qemu-system-aarch64: warning: nic virtio-net-device.0 has no peer
+AGENTOS_INIT_US=433
+AGENTOS_MCP_READY
+agentos#
+MemTotal:         761748 kB
+MemAvailable:     744272 kB
+agentos# AGENTOS_PROBE_OK
+agentos# BONSAI_DESKTOP_GUARD_OK
+desktop_guest_used_bytes=131649536
+BONSAI_DESKTOP_ISOLATION_OK
+AGENTOS_GTK_EDITOR_OK
+BONSAI_BROWSER_ISOLATION_OK
+BONSAI_EDITOR_ISOLATION_OK
+AGENTOS_WINDOWS_OK
+warn: wayland.c:1888: compositor does not implement the xdg-toplevel-icon protocol
+warn: wayland.c:2191: no decoration manager available - using CSDs unconditionally
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=51.754 mcp_ready_ms=50.711 launch_to_init_done_ms=46.234 init_us=433 guest_used_bytes=17895424 host_rss_kib=69792

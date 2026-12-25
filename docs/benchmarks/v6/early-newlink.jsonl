@@ -1,0 +1,10 @@
+{"kind":"strict","round":1,"vmm":"fixed-hvf","shellMs":93.277,"mcpMs":92.359,"setupDoneMs":88.29,"initMs":0.236,"usedBytes":14712832,"hostRssBytes":40468480,"vmmMainMs":61.423,"vmmInitMs":64.571,"ok":true}
+{"kind":"strict","round":2,"vmm":"fixed-hvf","shellMs":36.714,"mcpMs":35.756,"setupDoneMs":30.967,"initMs":0.27,"usedBytes":14704640,"hostRssBytes":44384256,"vmmMainMs":3.807,"vmmInitMs":6.572,"ok":true}
+{"kind":"strict","round":3,"vmm":"fixed-hvf","shellMs":36.864,"mcpMs":36.016,"setupDoneMs":31.287,"initMs":0.23,"usedBytes":14708736,"hostRssBytes":42778624,"vmmMainMs":4.597,"vmmInitMs":7.391,"ok":true}
+{"kind":"strict","round":4,"vmm":"fixed-hvf","shellMs":34.018,"mcpMs":32.51,"setupDoneMs":28.123,"initMs":0.224,"usedBytes":14716928,"hostRssBytes":44384256,"vmmMainMs":3.716,"vmmInitMs":6.292,"ok":true}
+{"kind":"strict","round":5,"vmm":"fixed-hvf","shellMs":35.622,"mcpMs":34.703,"setupDoneMs":30.499,"initMs":0.247,"usedBytes":14733312,"hostRssBytes":44367872,"vmmMainMs":5.036,"vmmInitMs":7.699,"ok":true}
+{"kind":"strict","round":6,"vmm":"fixed-hvf","shellMs":37.678,"mcpMs":36.718,"setupDoneMs":31.084,"initMs":0.451,"usedBytes":14733312,"hostRssBytes":26542080,"vmmMainMs":4.496,"vmmInitMs":7.086,"ok":true}
+{"kind":"strict","round":7,"vmm":"fixed-hvf","shellMs":32.466,"mcpMs":31.497,"setupDoneMs":27.126,"initMs":0.26,"usedBytes":14704640,"hostRssBytes":29999104,"vmmMainMs":3.285,"vmmInitMs":5.566,"ok":true}
+{"kind":"strict","round":8,"vmm":"fixed-hvf","shellMs":38.103,"mcpMs":37.199,"setupDoneMs":32.132,"initMs":0.731,"usedBytes":14716928,"hostRssBytes":43925504,"vmmMainMs":4.551,"vmmInitMs":7.796,"ok":true}
+{"kind":"strict","round":9,"vmm":"fixed-hvf","shellMs":34.211,"mcpMs":33.232,"setupDoneMs":28.523,"initMs":0.247,"usedBytes":14708736,"hostRssBytes":44384256,"vmmMainMs":3.302,"vmmInitMs":5.581,"ok":true}
+{"kind":"strict","round":10,"vmm":"fixed-hvf","shellMs":33.658,"mcpMs":32.629,"setupDoneMs":25.771,"initMs":0.414,"usedBytes":14708736,"hostRssBytes":44367872,"vmmMainMs":3.218,"vmmInitMs":5.384,"ok":true}

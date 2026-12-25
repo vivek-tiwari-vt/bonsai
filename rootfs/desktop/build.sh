@@ -29,20 +29,22 @@ apk --root "$stage" --initdb add --no-cache busybox musl libgcc su-exec libsecco
 mkdir -p "$stage/etc/bonsai" "$stage/dev/pts" "$stage/run" "$stage/proc" "$stage/sys" "$stage/tmp"
 chmod 755 "$stage"
 echo 'desktop:x:1001:1001:Bonsai Desktop:/run/user/home:/bin/sh' >> "$stage/etc/passwd"
+echo 'application:x:1002:1000:Bonsai App:/run/user/home:/bin/sh' >> "$stage/etc/passwd"
 echo 'desktop:x:1001:' >> "$stage/etc/group"
 install -m 755 "$CARGO_TARGET_DIR/debug/semantic-desktop" "$stage/usr/bin/"
 install -m 755 rootfs/desktop/session.sh "$stage/usr/bin/bonsai-session"
 cc -Os -Wall -Wextra -Werror rootfs/desktop/session-guard.c -lseccomp \
     -o "$stage/usr/bin/bonsai-session-guard"
+cc -Os -Wall -Wextra -Werror rootfs/desktop/catalog.c -o "$stage/usr/bin/bonsai-catalog"
+ln -s bonsai-catalog "$stage/usr/bin/bonsai-terminal"
 sh rootfs/desktop/compat/install.sh "$stage"
 install -m 644 rootfs/desktop/apps.json rootfs/desktop/niri.kdl "$stage/etc/bonsai/"
 if [ -x "$stage/usr/bin/niri" ]; then
-    # The launcher stays offline even when a browser defaults to a remote homepage.
-    printf '%s\n' '#!/bin/sh' 'exec /usr/bin/netsurf-gtk3 about:blank' > "$stage/usr/bin/bonsai-browser"
-    chmod 755 "$stage/usr/bin/bonsai-browser"
+    ln -s bonsai-catalog "$stage/usr/bin/bonsai-editor"
+    ln -s bonsai-catalog "$stage/usr/bin/bonsai-browser"
     chroot "$stage" /usr/bin/niri validate --config /etc/bonsai/niri.kdl
 else
-    echo '[{"name":"Terminal","kind":"native","target":"/usr/bin/foot"}]' > "$stage/etc/bonsai/apps.json"
+    echo '[{"name":"Terminal","kind":"native","target":"/usr/bin/bonsai-terminal"}]' > "$stage/etc/bonsai/apps.json"
 fi
 if [ -d "$stage/usr/libexec/glycin-loaders" ]; then
     # The guest disables user namespaces, so never rely on bubblewrap fallback.

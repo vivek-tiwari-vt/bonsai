@@ -1,0 +1,10 @@
+{"kind":"strict","round":1,"freshInstall":true,"shellMs":185.286,"mcpMs":182.626,"setupDoneMs":175.64,"initMs":0.431,"usedBytes":13041664,"hostRssBytes":56803328,"vmmMainMs":106.934,"vmmInitMs":150.98,"ok":false}
+{"kind":"strict","round":2,"freshInstall":true,"shellMs":168.13,"mcpMs":165.328,"setupDoneMs":157.988,"initMs":0.393,"usedBytes":13275136,"hostRssBytes":57081856,"vmmMainMs":119.082,"vmmInitMs":131.144,"ok":false}
+{"kind":"strict","round":3,"freshInstall":true,"shellMs":168.646,"mcpMs":166.358,"setupDoneMs":159.494,"initMs":0.986,"usedBytes":13266944,"hostRssBytes":57065472,"vmmMainMs":121.99,"vmmInitMs":132.661,"ok":false}
+{"kind":"strict","round":4,"freshInstall":true,"shellMs":190.894,"mcpMs":188.168,"setupDoneMs":178.215,"initMs":1.027,"usedBytes":13250560,"hostRssBytes":57131008,"vmmMainMs":140.461,"vmmInitMs":152.548,"ok":false}
+{"kind":"strict","round":5,"freshInstall":true,"shellMs":166.437,"mcpMs":163.511,"setupDoneMs":154.41,"initMs":0.439,"usedBytes":13033472,"hostRssBytes":57393152,"vmmMainMs":117.108,"vmmInitMs":129.452,"ok":false}
+{"kind":"strict","round":6,"freshInstall":true,"shellMs":179.16,"mcpMs":176.791,"setupDoneMs":170.14,"initMs":0.451,"usedBytes":13271040,"hostRssBytes":56737792,"vmmMainMs":127.064,"vmmInitMs":141.795,"ok":false}
+{"kind":"strict","round":7,"freshInstall":true,"shellMs":174.364,"mcpMs":172.025,"setupDoneMs":165.346,"initMs":0.439,"usedBytes":13271040,"hostRssBytes":56901632,"vmmMainMs":127.267,"vmmInitMs":139.017,"ok":false}
+{"kind":"strict","round":8,"freshInstall":true,"shellMs":137.59,"mcpMs":134.782,"setupDoneMs":127.034,"initMs":0.449,"usedBytes":13279232,"hostRssBytes":42844160,"vmmMainMs":97.504,"vmmInitMs":105.835,"ok":false}
+{"kind":"strict","round":9,"freshInstall":true,"shellMs":170.984,"mcpMs":168.388,"setupDoneMs":160.847,"initMs":0.437,"usedBytes":13463552,"hostRssBytes":50085888,"vmmMainMs":120.826,"vmmInitMs":133.067,"ok":false}
+{"kind":"strict","round":10,"freshInstall":true,"shellMs":145.958,"mcpMs":143.328,"setupDoneMs":136.156,"initMs":0.524,"usedBytes":13295616,"hostRssBytes":56655872,"vmmMainMs":103.303,"vmmInitMs":113.803,"ok":false}

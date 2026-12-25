@@ -1,24 +1,38 @@
 //! Access only the focused window through a bounded, unprivileged AT-SPI client.
 use serde_json::{Value, json};
-use std::io::{self, Error, Write};
-use std::process::{Command, Stdio};
+use std::io::{self, Error, Read, Write};
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::time::Duration;
 
-const HELPER: &str = "/usr/bin/bonsai-widget";
+fn request(pid: u32, path: &str, text: &str) -> io::Result<String> {
+    let mut socket = UnixStream::connect(format!("/run/editor-{pid}"))?;
+    let timeout = Some(Duration::from_millis(1200));
+    socket.set_read_timeout(timeout)?;
+    socket.set_write_timeout(timeout)?;
+    write!(socket, "{path}\n{text}")?;
+    socket.shutdown(Shutdown::Write)?;
+    let mut reply = String::new();
+    socket.take(4611).read_to_string(&mut reply)?;
+    if reply.len() > 4610 {
+        return Err(Error::other("oversized accessibility reply"));
+    }
+    Ok(reply)
+}
 
 pub fn read(focus: Option<(u64, u32)>) -> io::Result<Option<Value>> {
     let Some((window, pid)) = focus else {
         return Ok(None);
     };
-    let output = Command::new(HELPER).arg(pid.to_string()).output()?;
-    if output.status.code() == Some(3) {
-        return Ok(None);
-    }
-    if !output.status.success() {
-        return Err(Error::other("accessibility query failed"));
-    }
-    let reply = String::from_utf8(output.stdout).map_err(Error::other)?;
+    let reply = match request(pid, "", "") {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Ok(s) if s == "N" => return Ok(None),
+        result => result?,
+    };
     let (path, value) = reply
-        .split_once('\n')
+        .strip_prefix('R')
+        .and_then(|s| s.split_once('\n'))
+        .filter(|(path, value)| !path.is_empty() && path.len() <= 512 && value.len() <= 4096)
         .ok_or_else(|| Error::other("invalid accessibility reply"))?;
     Ok(Some(json!({
         "node_id":format!("atspi-{window}-{path}"), "parent":format!("window-{window}"),
@@ -32,24 +46,20 @@ pub fn write(focus: Option<(u64, u32)>, id: &str, text: Option<&str>) -> io::Res
         .strip_prefix(&format!("atspi-{window}-"))
         .ok_or_else(|| Error::other("window focus changed"))?;
     let value = text.ok_or_else(|| Error::other("missing value"))?;
-    if value.len() > 4096
+    if path.is_empty()
+        || path.len() > 512
+        || path.chars().any(char::is_control)
+        || value.len() > 4096
         || value
             .chars()
             .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
     {
         return Err(Error::other("invalid or oversized field value"));
     }
-    let mut child = Command::new(HELPER)
-        .arg(pid.to_string())
-        .arg(path)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .spawn()?;
-    let sent = child.stdin.take().unwrap().write_all(value.as_bytes());
-    if !child.wait()?.success() {
+    if request(pid, path, value)? != "W" {
         return Err(Error::other("field unavailable or changed"));
     }
-    sent
+    Ok(())
 }
 
 #[test]

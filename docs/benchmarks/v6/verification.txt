@@ -1,0 +1,163 @@
+build/rootfs.squashfs 2203648 bytes (limit 25000000)
+build/agentd 528704 bytes (limit 5000000)
+Static: /bin/agentctl
+Static: /bin/busybox
+Static: /bin/mcp-sysbus
+Static: /sbin/agentd
+Static: /sbin/flight-recorder
+agentos# AGENTOS_PROBE_OK
+shell_ready_ms=54.397 mcp_ready_ms=51.911 launch_to_init_done_ms=46.262 init_us=411 guest_used_bytes=13492224 host_rss_kib=54112
+agentos# AGENTOS_PROBE_OK
+AGENTOS_BRANCH_OK
+shell_ready_ms=44.228 mcp_ready_ms=42.887 launch_to_init_done_ms=37.801 init_us=452 guest_used_bytes=13266944 host_rss_kib=55952
+test tests::invalid_policy_fails_at_startup ... ok
+test tests::expired_and_overbroad_grants_are_denied ... ok
+test tests::twelve_denials_over_one_serial_connection ... ok
+test tests::tls_injects_once_and_blocks_reflection_redirects_and_oversized_replies ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test preview_never_grants_authority_or_accepts_secrets ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+BONSAI_GRANT_OK
+agentos# AGENTOS_PROBE_OK
+deliberate_overflow_drops=1579
+AGENTOS_SECURITY_OK
+shell_ready_ms=121.690 mcp_ready_ms=118.911 launch_to_init_done_ms=111.244 init_us=497 guest_used_bytes=14798848 host_rss_kib=58848
+host_denials=12
+agentos# AGENTOS_PROBE_OK
+AGENTOS_MCP_OK
+shell_ready_ms=65.556 mcp_ready_ms=63.881 launch_to_init_done_ms=57.438 init_us=913 guest_used_bytes=13266944 host_rss_kib=55952
+agentos# {"tools":27,"branches":5,"spawnMs":0.6557909999999936,"frozenCpuDeltaUs":0,"wakeUs":1408}
+agentos# AGENTOS_PROBE_OK
+AGENTOS_MODELS_OK
+shell_ready_ms=54.569 mcp_ready_ms=53.316 launch_to_init_done_ms=47.903 init_us=792 guest_used_bytes=16416768 host_rss_kib=64384
+agentos# AGENTOS_PROBE_OK
+agentos# BONSAI_DESKTOP_GUARD_OK
+desktop_guest_used_bytes=131829760
+BONSAI_DESKTOP_ISOLATION_OK
+AGENTOS_GTK_EDITOR_OK
+BONSAI_BROWSER_ISOLATION_OK
+BONSAI_EDITOR_ISOLATION_OK
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=50.367 mcp_ready_ms=48.844 launch_to_init_done_ms=43.925 init_us=485 guest_used_bytes=17895424 host_rss_kib=69888
+agentos# AGENTOS_PROBE_OK
+BONSAI_IMAGE_GUARD_OK
+WARNING: Glycin running without sandbox. Bubblewrap (bwrap) doesn't work in the environment.
+WARNING: Glycin running without sandbox. Bubblewrap (bwrap) doesn't work in the environment.
+AGENTOS_COMPAT_OK
+shell_ready_ms=45.724 mcp_ready_ms=44.437 launch_to_init_done_ms=39.692 init_us=537 guest_used_bytes=17895424 host_rss_kib=70016
+host_denials=1
+BONSAI_CONTEXT_OK
+BONSAI_INFERENCE_OK
+agentos# {"fullTokens":260,"compactTokens":88,"editorReadback":true}
+agentos# AGENTOS_PROBE_OK
+agentos# BONSAI_DESKTOP_GUARD_OK
+desktop_guest_used_bytes=136306688
+BONSAI_DESKTOP_ISOLATION_OK
+AGENTOS_GTK_EDITOR_OK
+BONSAI_BROWSER_ISOLATION_OK
+BONSAI_EDITOR_ISOLATION_OK
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=90.089 mcp_ready_ms=88.757 launch_to_init_done_ms=83.873 init_us=1933 guest_used_bytes=18915328 host_rss_kib=85984
+agentos# BONSAI_DEPS_WITH_WORKSPACE_OK
+BONSAI_ALL_DISKS_OK
+agentos# BONSAI_JOB_GUARD_OK
+BONSAI_HTTP_OK
+host_denials=3
+BONSAI_TIMELINE_OK
+BONSAI_FIRECRACKER_OK
+
+Linux tests
+test egress::tests::translates_only_a_bounded_single_get ... ok
+test storage::malformed_catalog_is_never_reinitialized ... ok
+test diff::tests::summary_omits_contents_checks_same_size_and_reports_cutoff ... ok
+test workspace::tests::atomic_json_patch_and_escape_rejection ... ok
+test workspace::context::tests::batch_and_live_context_stay_in_tree ... ok
+test workspace::tests::indexed_search_tracks_changes_and_rejects_invalid_sources ... ok
+test workspace::context::tests::batch_reopens_each_leaf_and_bounds_total_bytes ... ok
+test workspace::tests::package_paths_cannot_escape_the_selected_workspace ... ok
+test jobs::memory::tests::bounds_reservations_even_if_charged_memory_is_reclaimable ... ok
+test jobs::job_limits_are_bounded ... ok
+test jobs::memory::tests::charges_only_unconsumed_reservations_and_keeps_headroom ... ok
+test jobs::breaker::repeated_output_spans_reads_and_resets ... ok
+test jobs::memory::tests::forecasts_pad_peaks_and_preserve_explicit_limits ... ok
+test jobs::memory::tests::measures_guest_memory_in_bytes ... ok
+test tests::bounded_framing ... ok
+test tests::published_socket_accepts_early_clients_and_rejects_replacement ... ok
+test tools::compact_keeps_task_after_input_changes ... ok
+test tests::capability_grants_and_desktop_modes_are_typed ... ok
+test tests::live_socket_protocol ... ok
+test tests::observes_kernel_events_instead_of_requested_flag ... ok
+test tests::requires_pause_before_snapshot_and_reports_failure ... ok
+test timeline_refuses_stale_and_unsafe_snapshots_before_resume ... ok
+test branches_from_one_full_snapshot_or_reports_the_failed_stage ... ok
+test jobs::full_registry_reaps_completed_jobs ... ok
+test widget::rejects_stale_windows_and_invalid_text_before_dispatch ... ok
+test apps::tests::programs_receive_exact_targets ... ok
+test launcher_and_window_actions ... ok
+
+Bridge and failure checks
+{"crashRestarts":3,"sdkSync":true,"checkpoint":true,"pendingBranch":true,"promotion":true,"whiteout":true,"rollback":true,"exclusive":true,"refusedCorruptDisk":true}
+✔ drained (24.962541ms)
+✔ truncated (11.221709ms)
+✔ missing seal (12.750959ms)
+✔ missing event (10.6685ms)
+✔ duplicate seal (8.995416ms)
+✔ invalid UTF-8 (9.487708ms)
+✔ overlong (9.008083ms)
+✔ counter rollback (8.933ms)
+✔ reported loss (14.603041ms)
+✔ timeout (1517.229791ms)
+✔ cold and restore samples require console evidence (1067.048208ms)
+agentos# {"fullTokens":260,"compactTokens":88,"editorReadback":true}
+{"crashRestarts":3,"sdkSync":true,"checkpoint":true,"pendingBranch":true,"promotion":true,"whiteout":true,"rollback":true,"exclusive":true,"refusedCorruptDisk":true}
+{"skill":{"digest":"beecc8b852210e3c72ac4c5c48f112ae031b1653322c42270802542790d6ddb0","files":1,"bytes":95,"imageBytes":4096,"staticSkillCheck":true},"hiddenDenied":true,"unsafeDenied":true}
+
+ARM64 console checks
+/src/kernel/build-kernel.sh: line 55: syntax error: unexpected "done"
+wine-11.21
+004c:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+002c:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+0054:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+0044:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+0098:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+00a0:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+Written by Windows ARM64
+AGENTOS_WINE_OK
+shell_ready_ms=284.731 mcp_ready_ms=282.657 launch_to_init_done_ms=277.199 init_us=2493 guest_used_bytes=25161728 host_rss_kib=113216
+MemAvailable:     104692 kB
+agentos# AGENTOS_PROBE_OK
+shell_ready_ms=1954.610 mcp_ready_ms=1900.827 launch_to_init_done_ms=1539.918 init_us=173554 guest_used_bytes=13381632 host_rss_kib=124132
+agentos# {"version":"codex-cli 0.130.0","uid":"1000","help":true,"execHelp":true}
+{"userAgent":"bonsai/0.130.0 (Linux Unknown; aarch64) unknown (bonsai; 1.0)","threads":0}
+agentos# {"version":"2.1.358 (Claude Code)","uid":1000,"offline":true}
+{"help":true,"projectConfig":true}
+{"image":"docker.io/library/alpine:3.25.1","architecture":"arm64","diff":"sha256:9a47fce9f53680ba207d0536d94f1ed4c16d65db13dc6cea7af8daed9fd072b0","uid":1000,"promoted":true,"rolledBack":true}
+
+ARM64 nested KVM with current Firecracker client
+Firecracker v1.18.0
+source FC_SOURCE_READY
+first FC_CLONE_READY
+second FC_CLONE_READY
+source FC_SOURCE_UNCHANGED
+first FC_CLONE_ISOLATED
+second FC_CLONE_ISOLATED
+restored FC_RESTORED_ORIGINAL
+live FC_WORKER_BLOCKED
+live FC_CAPTURE_before
+live FC_CAPTURE_after
+live FC_SOURCE_ADVANCED
+after FC_REWOUND_after
+before FC_REWOUND_before
+BONSAI_TIMELINE_OK
+BONSAI_FIRECRACKER_OK
+
+Direct launcher validation with final root and RAM kernel
+{"test":"strict fixed-hvf fresh-vmm-and-root","passed":7,"total":10,"shellMs":[83.19,162.763,205.969],"mcpMs":[82.278,161.785,205.004],"setupDoneMs":[77.551,156.322,199.78],"initMs":[0.241,0.317,0.358],"usedBytes":[14608384,14614528,14614528],"hostRssBytes":[43065344,43302912,43302912],"vmmMainMs":[46.941,119.704,162.156],"vmmInitMs":[54.524,127.605,170.01]}
+BONSAI_HVF_CONSOLE_OK
+make: *** [verify-direct-hvf] Error 1

@@ -1,9 +1,10 @@
 #!/bin/sh
-# Runs inside the read-only extension. Only seatd needs guest root.
+# Only seatd and the fixed-choice namespace supervisor retain guest root.
 set -eu
 export XDG_RUNTIME_DIR=/run/user HOME=/run/user/home
 mkdir -p "$HOME"
 chown 1001:1001 "$HOME"
+/usr/bin/bonsai-catalog &
 case "${DESKTOP_BACKEND:-niri}" in
     niri)
         seatd -g desktop &

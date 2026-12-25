@@ -31,7 +31,7 @@ fn read_line(stream: &UnixStream, limit: u64) -> io::Result<Value> {
     Ok(serde_json::from_slice(&line)?)
 }
 
-// The desktop user owns the socket and also runs the catalog apps. Only
+// The desktop user owns the socket and requests catalog launches. Only
 // the root supervisor should dispatch semantic actions in a packaged session.
 #[cfg(target_os = "linux")]
 fn operator(peer: &UnixStream) -> bool {

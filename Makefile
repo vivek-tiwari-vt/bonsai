@@ -13,11 +13,29 @@ all: kernel image
 builder:
 	$(ENGINE) build -t $(BUILDER) .
 
-KERNEL_INPUTS = kernel/build-kernel.sh kernel/microvm.config kernel/arm64.config kernel/x86.config Containerfile
+KERNEL_INPUTS = kernel/build-kernel.sh kernel/microvm.config kernel/virtio.config kernel/arm64.config kernel/x86.config Containerfile
 build/kernel: $(KERNEL_INPUTS) | builder
 	$(RUN) kernel/build-kernel.sh
 
 kernel: build/kernel
+
+# Standalone Apple Silicon machine. Its kernel consumes the unchanged SquashFS
+# as a RAM disk. The only host channel is the private serial console.
+.PHONY: direct-hvf verify-direct-hvf
+build/ram-kernel: $(KERNEL_INPUTS) kernel/ram.config | builder
+	$(RUN) kernel/build-kernel.sh ram
+
+build/direct-hvf: tools/build-direct-hvf.sh tools/hvf.c tools/hvf.plist
+	sh tools/build-direct-hvf.sh
+
+direct-hvf: build/ram-kernel image build/direct-hvf
+
+verify-direct-hvf: direct-hvf build/bench
+	@rc=0; export ACCEL=hvf BONSAI_HVF="$(CURDIR)/build/direct-hvf"; \
+	    BONSAI_BOOT_TRACE=1 FRESH_INSTALL=1 BOOT_RUNS=$(or $(BOOT_RUNS),100) \
+	    node tests/benchmarks/boot.mjs > build/direct-boots.jsonl || rc=1; \
+	    node tests/benchmarks/report.mjs build/direct-boots.jsonl || rc=1; \
+	    node tests/boot_bench/hvf.mjs || rc=1; exit $$rc
 
 build/workstation-kernel: $(KERNEL_INPUTS) kernel/workstation.config | builder
 	$(ENGINE) run --rm $(MOUNTS) --tmpfs /work:rw,exec,size=3g -e CACHE_DIR=/work -e JOBS=$(or $(JOBS),3) $(BUILDER) kernel/build-kernel.sh workstation

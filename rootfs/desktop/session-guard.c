@@ -24,7 +24,7 @@ int main(int argc, char **argv) {
         CLONE_NEWNS, CLONE_NEWCGROUP, CLONE_NEWUTS, CLONE_NEWIPC,
         CLONE_NEWUSER, CLONE_NEWPID, CLONE_NEWNET
     };
-    if (argc < 2 || getuid() != 1001 || geteuid() != 1001 ||
+    if (argc < 2 || (getuid() != 1001 && getuid() != 1002) || geteuid() != getuid() ||
         prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)) return 125;
     scmp_filter_ctx ctx = seccomp_init(SCMP_ACT_ALLOW);
     if (!ctx) return 125;

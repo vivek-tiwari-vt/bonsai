@@ -9,10 +9,11 @@ guarded() {
     for path in /proc/[0-9]*/comm; do
         if grep -qx "$1" "$path" 2>/dev/null; then
             status=${path%/comm}/status
-            grep -q '^Uid:[[:space:]]*1001[[:space:]]' "$status"
+            grep -q "^Uid:[[:space:]]*${2:-1001}[[:space:]]" "$status"
             grep -q '^CapEff:[[:space:]]*0*$' "$status"
             grep -q '^NoNewPrivs:[[:space:]]*1' "$status"
             grep -q '^Seccomp:[[:space:]]*2' "$status"
+            process=${path%/comm}
             return 0
         fi
     done
@@ -21,6 +22,41 @@ guarded() {
 }
 guarded weston
 guarded semantic-deskto
+compositor=$process
+isolated() {
+    guarded "$1" 1002
+    for ns in mnt pid ipc net; do
+        test "$(readlink "$process/ns/$ns")" != "$(readlink "$compositor/ns/$ns")"
+        if [ -n "${2:-}" ]; then
+            test "$(readlink "$process/ns/$ns")" != "$(readlink "$2/ns/$ns")"
+        fi
+    done
+    root=$process/root
+    test "$(cat "$root/proc/1/comm")" = "$1"
+    # Session leader with no controlling terminal or supervisor log handle.
+    test "$(awk '{print $7}' "$process/stat")" = 0
+    for fd in 0 1 2; do test "$(readlink "$process/fd/$fd")" = /desktop/dev/null; done
+    for fd in "$process"/fd/*; do
+        case "$(readlink "$fd" || true)" in
+            *desktop.log|*/dev/console|*/dev/ttyAMA*|*/dev/vd*) exit 1 ;;
+        esac
+    done
+    grep -q '^Max processes[[:space:]]*256[[:space:]]*256' "$process/limits"
+    test -S "$root/run/user/wayland-0"
+    test ! -e "$root/run/catalog"
+    test ! -e "$root/run/user/ui.sock"
+    test ! -e "$root/run/user/original"
+    test ! -e "$root/dev/vda"
+    test ! -e "$root/dev/console"
+    test ! -e "$root/sys/fs/cgroup"
+    test -z "$(ls -A "$root/workspace")"
+    test ! -e "$root/tmp/other-app"
+    test ! -e "$root/run/user/home/other-app"
+    touch "$root/tmp/other-app" "$root/run/user/home/other-app"
+}
+test -S /desktop/run/catalog
+# Other UIDs must not request applications through the launch supervisor.
+if chroot /desktop /sbin/su-exec 1002:1000 /usr/bin/bonsai-terminal 2>/dev/null; then exit 1; fi
 # Use the existing raw Unix relay in the extension's disposable runtime.
 # Both clients reach the same socket. Its owner must not gain operator access.
 mkdir /desktop/run/agentos
@@ -88,7 +124,7 @@ if [ -x /desktop/usr/bin/niri ]; then
                 return 0
             fi
             attempts=$((attempts+1))
-            [ "$attempts" -lt 30 ] || { echo "$reply" >&2; exit 1; }
+            [ "$attempts" -lt 30 ] || { echo "$reply" >&2; cat /run/agentos/desktop.log >&2; exit 1; }
             sleep 0.1
         done
     }
@@ -97,21 +133,29 @@ if [ -x /desktop/usr/bin/niri ]; then
     test -n "$shell"
     call_ui act '{"node_id":"app-0","action":"click"}'
     wait_focused foot
-    guarded foot
+    isolated foot
+    terminal=$process
     call_ui act '{"node_id":"clear","action":"click"}'
     call_ui act '{"node_id":"app-1","action":"click"}'
     wait_focused '.*Mousepad'
-    guarded mousepad
+    isolated mousepad "$terminal"
+    mousepad=$process
+    test -S "/desktop/run/editor-${process#/proc/}"
+    test -S "$process/root/run/user/bus"
+    echo BONSAI_DESKTOP_ISOLATION_OK
     # Wait for GTK to register its focused editor with the accessibility bus.
-    attempts=0
-    while :; do
-        call_ui get_tree '{"widgets":true}'
-        editor=$(echo "$reply" | sed -n 's/.*"node_id":"\(atspi-[^"]*\)".*/\1/p')
-        [ -z "$editor" ] || break
-        attempts=$((attempts+1))
-        [ "$attempts" -lt 12 ] || { echo "$reply" >&2; cat /run/agentos/desktop.log >&2; exit 1; }
-        sleep 0.1
-    done
+    wait_editor() {
+        attempts=0
+        while :; do
+            call_ui get_tree '{"widgets":true}'
+            editor=$(echo "$reply" | sed -n 's/.*"node_id":"\(atspi-[^"]*\)".*/\1/p')
+            [ -z "$editor" ] || break
+            attempts=$((attempts+1))
+            [ "$attempts" -lt 12 ] || { echo "$reply" >&2; cat /run/agentos/desktop.log >&2; exit 1; }
+            sleep 0.1
+        done
+    }
+    wait_editor
     call_ui act "{\"node_id\":\"$editor\",\"action\":\"set_text\",\"value\":\"Bonsai widget check\"}"
     call_ui get_tree '{"widgets":true}'
     echo "$reply" | grep -q '"value":"Bonsai widget check"'
@@ -121,6 +165,22 @@ if [ -x /desktop/usr/bin/niri ]; then
     wait_focused Bonsai
     call_ui act "{\"node_id\":\"$editor\",\"action\":\"set_text\",\"value\":\"Wrong window\"}" stale
     echo AGENTOS_GTK_EDITOR_OK
+    call_ui act '{"node_id":"app-2","action":"click"}'
+    wait_focused '.*NetSurf.*'
+    isolated netsurf-gtk3 "$mousepad"
+    call_ui get_tree '{"widgets":true}'
+    if echo "$reply" | grep -q 'Bonsai widget check'; then exit 1; fi
+    echo BONSAI_BROWSER_ISOLATION_OK
+    # A second instance must have its own bus and editor state.
+    previous=$editor
+    call_ui act '{"node_id":"app-1","action":"click"}'
+    wait_focused '.*Mousepad'
+    wait_editor
+    test "$previous" != "$editor"
+    if echo "$reply" | grep -q 'Bonsai widget check'; then exit 1; fi
+    call_ui act "{\"node_id\":\"$previous\",\"action\":\"set_text\",\"value\":\"Wrong editor\"}" stale
+    test "$(ls /desktop/run/editor-* | wc -l)" = 2
+    echo BONSAI_EDITOR_ISOLATION_OK
     echo AGENTOS_WINDOWS_OK
 
     cd /
@@ -146,5 +206,7 @@ agentctl mode set headless
 trap - EXIT
 test ! -e /run/agentos/ui.sock
 test ! -d /sys/fs/cgroup/bonsai-desktop
+test ! -e /run/bonsai-desktop
+if grep -lx bonsai-catalog /proc/[0-9]*/comm 2>/dev/null; then exit 1; fi
 if grep -q ' /desktop ' /proc/mounts; then exit 1; fi
 echo AGENTOS_DESKTOP_OK

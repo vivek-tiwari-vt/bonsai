@@ -42,8 +42,11 @@ with `"action":"set_text"` and `"value":"Hello"`. This replaces the entire
 field. Fetch the tree again to verify the resulting text. The default tree
 omits application field contents. The editor remains unsaved.
 
-The [AT-SPI helper](widget.c) runs as the desktop user and checks the focused
-Niri window's process ID against the accessibility bus. It rescans on each
+The [AT-SPI helper](widget.c) runs inside the packaged editor's private
+namespaces. The shell connects to the socket named for the focused Niri
+process ID in the root-owned runtime. Only the editor receives a listener.
+The helper checks the shell's peer UID and selects the editor by its PID
+inside that namespace on its private accessibility bus. It rescans on each
 request and only accepts the matching focused, showing, editable text or
 entry widget. Password roles and fields larger than 4096 UTF-8 bytes are
 excluded. A one-second deadline and traversal limits bound the query. Expect
@@ -64,7 +67,7 @@ Type a single-line task and press Enter, or use the first two `sys.ui.act` calls
 
 Task and result text are limited to 4096 UTF-8 bytes each. Results can contain tabs and line breaks. They come from the MCP client and appear as plain text. The shell has no access to the live workspace by default. Never treat a task as a shell command or the displayed result as proof of a successful commit.
 
-Run `agentctl mode set headless` to stop all processes in the desktop cgroup, remove the semantic socket and unmount the extension. **Save any documents first.** Desktop home, runtime and temporary files live on tmpfs and disappear on detach. Branch-managed installations use a separate workspace under `bonsai-app`. See [compat](compat/).
+Run `agentctl mode set headless` to stop all processes in the desktop cgroup, remove the semantic socket and unmount the extension. **Catalog files disappear when that application exits.** The desktop's own home, runtime and temporary files live on tmpfs and disappear on detach. Use a branch-managed installation for durable files via `bonsai-app`. See [compat](compat/).
 
 ## Physical seat
 
@@ -72,19 +75,19 @@ On a Linux workstation with DRM, seat access and input devices, `agentctl mode s
 
 ## Catalog and trust
 
-The packaged catalog at `/etc/bonsai/apps.json` is operator-owned. Use an array of entries with a display name, a kind and a target. Native executables, AppImages and Windows utilities need trusted paths. Flatpak accepts an installed application ID and Nix accepts an installable. Supply the corresponding runtimes in the extension before selecting Flatpak, Nix, Wine or Proton. An optional assistant executable receives the task as a single line on stdin. No model or API key is bundled.
+The packaged catalog at `/etc/bonsai/apps.json` is operator-owned. Its three launchers and the terminal shortcut use the [namespace supervisor](catalog.c). It accepts a single fixed choice from UID 1001, never paths, arguments, environment strings or shell input. The supervisor starts up to 32 concurrent applications with separate PID, mount, IPC and network namespaces. A shared 256-task limit covers UID 1002 and its threads. Each launch gets its own read-only procfs view, empty sysfs view, minimal devices, private PTYs, temporary storage and home. The launcher disconnects the controlling terminal, resets standard streams to a private null device and pins the Wayland socket into the new runtime. The compositor's home, session bus, seat, Niri and semantic control sockets stay outside it.
 
 The packaged launcher runs with `--operator-only`. It checks Linux peer credentials before reading any request and accepts only guest UID 0. The supervisor bind-mounts the listening socket at `/run/agentos/ui.sock` so replacing the desktop-owned path cannot redirect requests. The MCP bridge and console remain privileged. The standalone development launcher permits same-user clients by default.
 
-[The session guard](session-guard.c) applies no-new-privileges and seccomp after dropping to UID 1001. Weston, Niri, the shell, catalog applications and their descendants inherit it. It limits new sockets to Unix and Netlink, blocks namespace creation, tracing, mount operations and io_uring, and checks live denials before starting the session. Seatd remains a separate privileged process for physical seats. The packaged Glycin decoders additionally apply their stricter [image filter](image-guard.c).
+[The session guard](session-guard.c) applies no-new-privileges and seccomp after dropping to UID 1001 for the display and shell, and UID 1002 for packaged applications. It limits new sockets to Unix and Netlink, blocks namespace creation, tracing, mount operations and io_uring, and checks live denials before starting the session. Seatd remains a separate privileged process for physical seats. The packaged Glycin decoders additionally apply their stricter [image filter](image-guard.c). GTK can report that Bubblewrap is unavailable. No user namespaces or setuid binaries are needed by the supervisor.
 
-Keep the catalog and its contents trusted. Programs on this desktop share a user, display, D-Bus, Niri controls and writable home. The guard does not isolate them from each other. Use different VMs for different trust domains. Rebuild both the base and desktop images when upgrading the socket policy.
+The shared Wayland display can convey clipboard data, input and other compositor protocols. Applications share the desktop cgroup and guest kernel. Use different VMs for different trust domains. Adding a direct executable, AppImage, assistant, Flatpak, Nix, Wine or Proton entry to a custom catalog would run it with the shell's own privileges. Keep such entries trusted and outside the packaged catalog. Rebuild the extension and shell together when upgrading the socket policy.
 
 An `agentd run --desktop` session gets a private runtime directory without the human desktop's sockets. For trusted applications, `agentd run --desktop --wayland` also binds the single display socket into that namespace as `/run/user/wayland-0`. The app can open windows and may access shared desktop resources such as the clipboard. The UI bridge, Niri management socket and session bus remain outside the private runtime. Close such applications before detaching the desktop.
 
 ## Development checks
 
 - `cargo test --locked --manifest-path crates/semantic-desktop/Cargo.toml` runs the launcher and bridge tests. Set `BONSAI_TEST_GUI=1` to open a real Iced test window. This host test uses a simulated Niri socket.
-- `make ACCEL=hvf verify-desktop` uses a real guest, Wayland compositor and Unix MCP transport. It checks the RAM gate, inherited process restrictions, denied socket access by UID 1001 and control after path replacement. It also filters the launcher, changes its layout, launches applications on Niri, edits and reads Mousepad text, rejects an edit after focus changes and detaches the desktop.
+- `make ACCEL=hvf verify-desktop` uses a real guest, Wayland compositor and Unix MCP transport. It checks the RAM gate, inherited process restrictions, denied socket access by UID 1001 and control after path replacement. It compares live namespace IDs, process limits, console descriptors and file visibility across Foot, Mousepad and NetSurf. Two simultaneous editors must have separate widget endpoints and reject stale edits. The probe then checks branch access and detaches the desktop.
 - `rootfs/desktop/build.sh virtual` inside the Alpine builder creates a smaller Weston-only extension for a launcher smoke check. It deliberately omits Niri and the multiwindow check.
 - `tests/desktop/wayland.sh` is for an isolated disposable Alpine builder after compiling the Linux shell. It installs test dependencies in that container.

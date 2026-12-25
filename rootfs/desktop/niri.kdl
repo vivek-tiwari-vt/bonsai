@@ -8,7 +8,7 @@ layout {
 }
 binds {
     Mod+Shift+Slash { show-hotkey-overlay; }
-    Mod+Return { spawn "foot"; }
+    Mod+Return { spawn "/usr/bin/bonsai-terminal"; }
     Mod+Left { focus-column-left; }
     Mod+Right { focus-column-right; }
     Mod+Up { focus-workspace-up; }

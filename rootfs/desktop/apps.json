@@ -1,5 +1,5 @@
 [
-  {"name":"Terminal","kind":"native","target":"/usr/bin/foot"},
-  {"name":"Editor","kind":"native","target":"/usr/bin/mousepad"},
+  {"name":"Terminal","kind":"native","target":"/usr/bin/bonsai-terminal"},
+  {"name":"Editor","kind":"native","target":"/usr/bin/bonsai-editor"},
   {"name":"Browser","kind":"native","target":"/usr/bin/bonsai-browser"}
 ]

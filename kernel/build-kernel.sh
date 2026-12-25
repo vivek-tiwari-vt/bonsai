@@ -1,16 +1,20 @@
 #!/bin/sh
 set -eu
 case ${1:-microvm} in
-    microvm)
+    microvm|ram)
         version=6.12.123
         digest=392e4f76ff9c70efabf4dc6d35ed340934b8b8c58e1c02fe8e19c53d842d37d5
         target=build/kernel
-        profile="" ;;
+        profile=/src/kernel/virtio.config
+        if [ "${1:-}" = ram ]; then
+            target=build/ram-kernel
+            profile=/src/kernel/ram.config
+        fi ;;
     workstation)
         version=6.18.71
         digest=d11c81147c62c5e79497a5b21c53e157cc76ffca768b677f52d8433664896536
         target=build/workstation-kernel
-        profile=/src/kernel/workstation.config ;;
+        profile="/src/kernel/virtio.config /src/kernel/workstation.config" ;;
     *) echo "unknown profile" >&2; exit 2 ;;
 esac
 archive=linux-$version.tar.xz
@@ -18,7 +22,9 @@ cache=${CACHE_DIR:-/cache}
 src="$cache/linux-$version"
 case $(uname -m) in
     aarch64) arch=arm64; image=Image ;;
-    x86_64) arch=x86; image=bzImage ;;
+    x86_64)
+        [ "$target" != build/ram-kernel ] || { echo "RAM profile requires ARM64" >&2; exit 1; }
+        arch=x86; image=bzImage ;;
     *) echo "Unsupported builder architecture" >&2; exit 1 ;;
 esac
 mkdir -p build "$cache"
@@ -32,6 +38,7 @@ if [ ! -f "$src/.extracted" ]; then
     touch "$src/.extracted"
 fi
 out="$cache/obj-$version-$arch"
+if [ "$target" = build/ram-kernel ]; then out="$out-ram"; fi
 export KBUILD_BUILD_TIMESTAMP='1970-01-01 00:00:00 UTC' KBUILD_BUILD_USER=agentos KBUILD_BUILD_HOST=builder KBUILD_BUILD_VERSION=1
 make -s -C "$src" O="$out" tinyconfig
 cat kernel/microvm.config "kernel/$arch.config" $profile > "$out/required.config"

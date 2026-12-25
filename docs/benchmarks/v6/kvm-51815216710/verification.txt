@@ -1,0 +1,50 @@
+0.97 0.25 0.09 3/314 7
+Filesystem     Type    1K-blocks     Used Available Use% Mounted on
+overlay        overlay 151263856 60224120  91023352  40% /
+{"test":"firecracker-cold","passed":0,"total":100,"diskMs":[0.934,1.024,1.085],"apiMs":[2.512,2.79,3.6],"mcpMs":[128.485,131.31,140.562],"shellMs":[131.573,134.756,143.621],"commandMs":[139.556,142.963,151.767],"snapshotMs":[113.404,113.404,113.404],"memoryBytes":[134217728,134217728,134217728]}
+{"test":"firecracker-restore","passed":20,"total":20,"apiMs":[3.131,3.53,3.771],"loadedMs":[7.645,8.663,9.074],"promptMs":[20.75,21.935,22.576],"commandMs":[53.104,54.535,54.797]}
+{"test":"firecracker-cold fresh-vmm-and-root","passed":0,"total":100,"diskMs":[1.045,1.106,1.247],"stagedMs":[10.01,10.246,10.628],"apiMs":[11.779,12.206,12.93],"mcpMs":[139.737,142.064,142.808],"shellMs":[142.905,145.263,146.737],"commandMs":[151.171,153.732,155.347],"snapshotMs":[113.054,113.054,113.054],"memoryBytes":[134217728,134217728,134217728]}
+{"test":"firecracker-restore","passed":20,"total":20,"apiMs":[3.309,3.737,4.25],"loadedMs":[7.726,10.963,11.218],"promptMs":[21.607,22.51,22.546],"commandMs":[54.478,55.032,55.271]}
+{"test":"firecracker-cold fresh-vmm-and-root","passed":0,"total":100,"diskMs":[1.158,1.328,1.69],"stagedMs":[11.9,12.437,13.401],"apiMs":[13.987,14.658,16.059],"mcpMs":[175.867,184.876,208.974],"shellMs":[179.597,188.568,212.696],"commandMs":[188.972,198.642,222.634],"snapshotMs":[117.805,117.805,117.805],"memoryBytes":[134217728,134217728,134217728]}
+{"test":"firecracker-restore","passed":20,"total":20,"apiMs":[3.754,4.404,7.859],"loadedMs":[8.613,13.22,25.075],"promptMs":[23.597,28.088,37.968],"commandMs":[59.349,63.863,73.46]}
+{"test":"firecracker-pressure 128 4","passed":1,"total":1,"minCpuMs":[450,450,450],"totalCpuMs":[67000,67000,67000]}
+Firecracker v1.18.0
+
+2026-12-25T16:34:50.929078105 [anonymous-instance:main] Firecracker exiting successfully. exit_code=0
+2620efcc222f72b9380d0c5f99079655ca43a182a18affac431cf3c729b533a2  build/vmlinux
+12626a0c8c4c9ab68f7f1c9b7fd24813945d4d74e227c29af8fe0868f72f3b8f  build/rootfs.squashfs
+463943645e5dfb896e71ef31df4e20f44c244a6e0536fc5cb0c06c9b042c8dec  build/vm-freezer
+4f75e700a1c3ccfd431e0a0a1c148a642658e2546a79a2ef29c3254f36c4388a  /usr/bin/firecracker
+Firecracker v1.18.0
+
+2026-12-25T16:34:50.951356690 [anonymous-instance:main] Firecracker exiting successfully. exit_code=0
+source agentos#
+source FC_SOURCE_READY
+source FC_KERNEL_LOG
+guest_gap_ms=26.557 [    0.026557] PCI: Fatal: No config space access function found
+guest_gap_ms=11.053 [    0.037610] virtio-mmio virtio-mmio.0: error -16: can't request region for resource [mem 0xc0001000-0xc0001fff]
+guest_gap_ms=5.847 [    0.007513] On node 0, zone DMA32: 97 pages in unavailable ranges
+guest_gap_ms=6.466 [    0.018314] NR_IRQS: 4352, nr_irqs: 32, preallocated irqs: 0
+guest_gap_ms=6.106 [    0.026389] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+guest_gap_ms=8.124 [    0.048748] Serial: 8250/16550 driver, 1 ports, IRQ sharing disabled
+guest_gap_ms=5.079 [    0.063240] Freeing unused kernel image (rodata/data gap) memory: 1692K
+{"paused":"/tmp/bonsai-fc.BmbcCjzn/source.sock","running":["/tmp/bonsai-fc.BmbcCjzn/first.sock","/tmp/bonsai-fc.BmbcCjzn/second.sock"]}
+first FC_CLONE_READY
+second FC_CLONE_READY
+source FC_SOURCE_UNCHANGED
+first FC_CLONE_ISOLATED
+second FC_CLONE_ISOLATED
+restored FC_RESTORED_ORIGINAL
+live agentos#
+live FC_WORKER_BLOCKED
+live FC_CAPTURE_before
+{"checkpoint":"before","paused":"/tmp/bonsai-fc.BmbcCjzn/live.sock"}
+live FC_CAPTURE_after
+{"checkpoint":"after","paused":"/tmp/bonsai-fc.BmbcCjzn/live.sock"}
+live FC_SOURCE_ADVANCED
+{"checkpoint":"after","running":"/tmp/bonsai-fc.BmbcCjzn/after.sock"}
+after FC_REWOUND_after
+{"checkpoint":"before","running":"/tmp/bonsai-fc.BmbcCjzn/before.sock"}
+before FC_REWOUND_before
+BONSAI_TIMELINE_OK
+BONSAI_FIRECRACKER_OK

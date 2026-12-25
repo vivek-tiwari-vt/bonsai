@@ -1,4 +1,4 @@
-//! Cold boot benchmark. Compile on the machine that runs QEMU.
+//! Cold boot benchmark. Compile on the machine that runs the VMM.
 use std::io::{BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
@@ -56,8 +56,16 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
         let offset = log.len();
         let deadline = start + Duration::from_secs(limit);
         while !log[offset..].ends_with(marker) {
-            let byte =
-                receive.recv_timeout(deadline.saturating_duration_since(Instant::now()))??;
+            let byte = receive
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .map_err(|err| {
+                    format!(
+                        "{err} awaiting {:?} after {} bytes (+{} in this phase)",
+                        String::from_utf8_lossy(marker),
+                        offset,
+                        log.len() - offset
+                    )
+                })??;
             log.push(byte);
             if byte == b'\n' {
                 let line = log[..log.len() - 1].rsplit(|&b| b == b'\n').next().unwrap();
@@ -224,9 +232,30 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
 
 fn boot() -> Result<()> {
     let start = Instant::now();
-    let mut vm = Command::new("/bin/sh")
-        .arg("tests/boot_bench/qemu.sh")
-        .env("QEMU_ARCH", env::consts::ARCH)
+    let mut command = if let Some(executable) = env::var_os("BONSAI_HVF") {
+        // This machine has one CPU, 128 MiB and no NIC or auxiliary devices.
+        if env::args()
+            .skip(1)
+            .any(|a| a != "--strict" && a != "--branches")
+            || env::var("ACCEL").as_deref() != Ok("hvf")
+            || env::var("GUEST_RAM").is_ok_and(|s| s != "128M")
+            || env::var("VCPUS").is_ok_and(|s| s != "1")
+        {
+            return Err("unsupported fixed HVF profile".into());
+        }
+        let mut command = Command::new(executable);
+        command
+            .arg(env::var_os("KERNEL").unwrap_or_else(|| "build/ram-kernel".into()))
+            .arg(env::var_os("ROOTFS_IMAGE").unwrap_or_else(|| "build/rootfs.squashfs".into()));
+        command
+    } else {
+        let mut command = Command::new("/bin/sh");
+        command
+            .arg("tests/boot_bench/qemu.sh")
+            .env("QEMU_ARCH", env::consts::ARCH);
+        command
+    };
+    let mut vm = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;

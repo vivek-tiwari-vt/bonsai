@@ -2,6 +2,7 @@ set -eu
 test "$(cat /proc/1/comm)" = agentd
 if [ -e /sys/class/rtc/rtc0 ]; then test "$(date +%s)" -gt 1700000000; fi
 test -S /run/agentos/mcp.sock
+test -f /run/agentos/mcp.ready
 test -s /run/agentos/recorder.pid
 test "$(cat /proc/sys/kernel/dmesg_restrict)" = 1
 test "$(cat /proc/sys/kernel/kptr_restrict)" = 2
@@ -19,7 +20,14 @@ grep -q ' /run/agentos/views/.* overlay ' /proc/mounts
 for control in cpu memory pids; do
     grep -qw "$control" /sys/fs/cgroup/cgroup.subtree_control
 done
-for nic in lo eth0; do
+interfaces="lo eth0"
+if grep -qw 'bonsai[.]nic=none' /proc/cmdline; then
+    test ! -e /sys/class/net/eth0
+    # Linux also creates the virtual sit0 tunnel when IPv6 is built in.
+    for net in /sys/class/net/*; do test ! -e "$net/device"; done
+    interfaces=lo
+fi
+for nic in $interfaces; do
     read -r flags < "/sys/class/net/$nic/flags"
     test "$((flags & 1))" = 1
 done
@@ -44,7 +52,7 @@ AGENT_PIDS=12 AGENT_MEMORY_BYTES=33554432 AGENT_CPU_US=30000 agentd run /bin/sh 
     echo bounded > result
 '
 test "$(cat result)" = bounded
-test -d /sys/class/net/eth0
+for nic in $interfaces; do test -d "/sys/class/net/$nic"; done
 agentd run /bin/sh -c 'exit 42' && exit 1 || test "$?" = 42
 test ! -d /sys/fs/cgroup/session-*
 printf 'AGENTOS_%s\n' PROBE_OK
