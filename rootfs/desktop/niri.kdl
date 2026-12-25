@@ -1,4 +1,4 @@
-spawn-at-startup "/usr/bin/semantic-desktop" "--socket" "/run/user/ui.sock" "--catalog" "/etc/bonsai/apps.json"
+spawn-at-startup "/usr/bin/semantic-desktop" "--operator-only" "--socket" "/run/user/ui.sock" "--catalog" "/etc/bonsai/apps.json"
 hotkey-overlay {
     skip-at-startup
 }

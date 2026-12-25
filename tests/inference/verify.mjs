@@ -1,6 +1,7 @@
 // Offline MCP contract, including denied input, overload, provider failure and recovery.
 import { strict as assert } from "node:assert";
 import { createServer } from "node:http";
+import { chmodSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { connect } from "./client.mjs";
@@ -133,7 +134,6 @@ try {
     await delay(1050);
     assert((await second.generate({...args,context_id:brief})).isError);
     assert.equal((await second.generate(args)).structuredContent.cache,"miss");
-    console.log("BONSAI_INFERENCE_OK");
   } finally {
     release.resolve();
     await Promise.all([first.client.close(),second.client.close()]);
@@ -142,3 +142,61 @@ try {
   server.closeAllConnections();
   server.close();
 }
+
+// A local fixture verifies the engine contract without a real model or GPU.
+const dir = mkdtempSync(realpathSync("/tmp")+"/bonsai-kv-");
+const socket = dir+"/model.sock";
+let calls = 0;
+const engine = createServer(async (req,res) => {
+  if (req.url === "/v1/models") {
+    assert.equal(req.method,"GET");
+    return res.end(JSON.stringify({data:[{id:model,owned_by:"llamacpp",meta:{n_ctx:4096}}],
+      models:[{details:{format:"gguf"}}]}));
+  }
+  calls++;
+  assert.equal(req.url,"/v1/chat/completions");
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  const input = JSON.parse(body);
+  const prompt = input.messages[0].content;
+  assert.equal(input.model,model);
+  assert.equal(input.cache_prompt,prompt.startsWith("test project\n\n"));
+  assert.equal(input.stream,false);
+  const cache_n = input.cache_prompt ? 96 : 0;
+  res.end(JSON.stringify({model,choices:[{message:{content:"out"},finish_reason:"stop"}],
+    usage:{prompt_tokens:100,completion_tokens:2},
+    timings:{cache_n,prompt_n:prompt.endsWith("invalid")?100:100-cache_n,
+      predicted_n:2,prompt_ms:1.5,predicted_ms:1}}));
+});
+try {
+  engine.listen(socket);
+  await once(engine,"listening");
+  const {client,generate} = await connect(11434,model,60,socket);
+  try {
+    const {context_id} = (await client.callTool({name:"sys.ai.context",
+      arguments:{text:"test project"}})).structuredContent;
+    assert.equal((await generate({prompt:"single"})).structuredContent.kvReusedTokens,0);
+    const args = {context_id,prompt:"first",reuse:true};
+    assert.equal((await generate(args)).structuredContent.kvReusedTokens,96);
+    assert.equal((await generate({...args,prompt:"second"})).structuredContent.evaluatedTokens,4);
+    assert.equal((await generate(args)).structuredContent.cache,"hit");
+    assert((await generate({...args,prompt:"invalid"})).isError);
+    assert((await generate({...args,cache_prompt:true})).isError);
+    chmodSync(dir,0o500);
+    assert((await generate(args)).isError);
+    chmodSync(dir,0o700);
+    renameSync(socket,dir+"/old.sock");
+    const replacement = createServer();
+    replacement.listen(socket);
+    try {
+      await once(replacement,"listening");
+      assert((await generate(args)).isError);
+      assert.equal(calls,4);
+    } finally { replacement.close(); }
+  } finally { await client.close(); }
+} finally {
+  engine.closeAllConnections();
+  engine.close();
+  rmSync(dir,{recursive:true,force:true});
+}
+console.log("BONSAI_INFERENCE_OK");

@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
 import { guest } from "./guest.mjs";
 import { auditStream } from "../../tools/audit.mjs";
 
@@ -15,13 +14,10 @@ try {
   transport.stderr.on("data", data => { stderr += data; });
   const job = await call("sys.proc.run", {
     program:"/bin/sh", args:["-ec",
-      "test ! -w /dev/bonsai-audit; echo check > audit-check; rm audit-check"],
+      "test ! -w /dev/bonsai-audit; i=0; while [ $i -lt 256 ]; do : <welcome; i=$((i+1)); done; echo check > audit-check; rm audit-check"],
   });
   assert.equal(job.exit_code, 0);
-  for (let i = 0; i < 100; i++) {
-    if (readFileSync(path, "utf8").includes('"op":"unlink"')) break;
-    await delay(20);
-  }
+  // Disconnect immediately. The last operation must survive without polling the host file.
   await client.close();
   const digest = stderr.match(/"audit_sha256":"([a-f0-9]{64})"/)?.[1];
   const data = readFileSync(path, "utf8");
@@ -31,6 +27,15 @@ try {
   assert.equal(readFileSync(path, "utf8"), data);
   assert.notEqual(createHash("sha256").update(data.slice(1)).digest("hex"), digest);
   const records = data.trim().split("\n").map(line => JSON.parse(line));
+  const seal = JSON.parse(readFileSync(path+".receipt","utf8"));
+  assert.equal(statSync(path+".receipt").mode & 0o777, 0o600);
+  assert.equal(seal.audit_sha256,digest);
+  assert.equal(seal.bytes,Buffer.byteLength(data));
+  assert.equal(seal.records,records.length);
+  assert.equal(seal.events,records.filter(r => r.op).length);
+  assert.equal(seal.guest_dropped_events,0);
+  assert.equal(records.at(-1).audit_end,seal.events);
+  assert.equal(records.filter(r => r.op === "open" && r.target.endsWith("welcome")).length,256);
   assert.equal(records[0].guest_dropped_events, 0);
   assert(records.some(r => r.op === "unlink" && r.target.endsWith("audit-check")));
   console.log(JSON.stringify({persisted:records.length, verified:true}));

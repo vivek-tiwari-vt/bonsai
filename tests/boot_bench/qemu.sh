@@ -108,7 +108,10 @@ for id in desktop models deps workspace; do
 done
 # The bundled ARM VMM can skip empty buses and their guest device probes.
 case "${QEMU:-}:$bus" in
-    */qemu-small/*:device) machine=$machine,virtio-mmio-transports=$slots ;;
+    */qemu-small/*:device)
+        machine=$machine,virtio-mmio-transports=$slots
+        # Interactive guests get user-initiated QoS. Bulk workers retain host policy.
+        if [ "${VCPUS:-1}" = 1 ]; then export BONSAI_FOREGROUND=1; fi ;;
 esac
 # Deliberately leave the NIC disconnected. This is a root console.
 exec "${QEMU:-$emulator}" -machine "$machine" -accel "$accel" -cpu "$cpu" -m "${GUEST_RAM:-128M}" -smp "${VCPUS:-1}" \

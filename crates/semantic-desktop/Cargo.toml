@@ -13,6 +13,7 @@ default = ["gui"]
 gui = ["dep:iced"]
 
 [dependencies]
+libc = "0.2"
 accesskit = "0.21"
 iced = { version = "0.13.1", default-features = false, features = ["tiny-skia", "fira-sans", "tokio"], optional = true }
 serde_json = "1"

@@ -80,6 +80,12 @@ time. A failure can leave earlier writes visible. For group rollback, write
 in a disposable branch and promote only after verification. Reads are not a
 point-in-time snapshot either.
 
+Group siblings together when ordering is flexible. Consecutive paths in the
+same directory share its validated open handle for the duration of that
+sequence. Each file is opened separately without following symlinks. A
+directory renamed during a sequence stays pinned. Repeated paths are
+processed in order. No handle survives the request.
+
 Budget for the entire serialized request, including JSON escaping, the MCP
 envelope and the newline. Above 64 KiB the connection closes. Reads allow
 128 KiB total raw file content per batch with the existing 256 KiB limit on

@@ -1,0 +1,230 @@
+Selected outputs. Full strict series and performance samples are in the adjacent JSONL files.
+
+Linux workspace and desktop tests, including the explicit process registry test
+test egress::tests::translates_only_a_bounded_single_get ... ok
+test storage::malformed_catalog_is_never_reinitialized ... ok
+test diff::tests::summary_omits_contents_checks_same_size_and_reports_cutoff ... ok
+test workspace::tests::atomic_json_patch_and_escape_rejection ... ok
+test workspace::context::tests::batch_and_live_context_stay_in_tree ... ok
+test workspace::tests::indexed_search_tracks_changes_and_rejects_invalid_sources ... ok
+test workspace::context::tests::batch_reopens_each_leaf_and_bounds_total_bytes ... ok
+test workspace::tests::package_paths_cannot_escape_the_selected_workspace ... ok
+test jobs::job_limits_are_bounded ... ok
+test jobs::memory::tests::bounds_reservations_even_if_charged_memory_is_reclaimable ... ok
+test jobs::breaker::repeated_output_spans_reads_and_resets ... ok
+test jobs::memory::tests::charges_only_unconsumed_reservations_and_keeps_headroom ... ok
+test jobs::memory::tests::forecasts_pad_peaks_and_preserve_explicit_limits ... ok
+test jobs::memory::tests::measures_guest_memory_in_bytes ... ok
+test tests::bounded_framing ... ok
+test tests::capability_grants_and_desktop_modes_are_typed ... ok
+test tests::published_socket_accepts_early_clients_and_rejects_replacement ... ok
+test tools::compact_keeps_task_after_input_changes ... ok
+test tests::live_socket_protocol ... ok
+test tests::observes_kernel_events_instead_of_requested_flag ... ok
+test tests::requires_pause_before_snapshot_and_reports_failure ... ok
+test timeline_refuses_stale_and_unsafe_snapshots_before_resume ... ok
+test branches_from_one_full_snapshot_or_reports_the_failed_stage ... ok
+test jobs::full_registry_reaps_completed_jobs ... ok
+test apps::tests::programs_receive_exact_targets ... ok
+test widget::rejects_stale_windows_and_invalid_text_before_dispatch ... ok
+test launcher_and_window_actions ... ok
+
+Core HVF verification, compact desktop and nested Firecracker
+build/rootfs.squashfs 2203648 bytes (limit 25000000)
+build/agentd 528704 bytes (limit 5000000)
+Static: /bin/agentctl
+Static: /bin/busybox
+Static: /bin/mcp-sysbus
+Static: /sbin/agentd
+Static: /sbin/flight-recorder
+agentos# AGENTOS_PROBE_OK
+shell_ready_ms=94.980 mcp_ready_ms=93.291 launch_to_init_done_ms=84.190 init_us=957 guest_used_bytes=13545472 host_rss_kib=41488
+agentos# AGENTOS_PROBE_OK
+rollback_with_sha256_us=4058
+AGENTOS_BRANCH_OK
+shell_ready_ms=70.375 mcp_ready_ms=66.983 launch_to_init_done_ms=58.672 init_us=845 guest_used_bytes=13316096 host_rss_kib=47712
+BONSAI_GRANT_OK
+agentos# AGENTOS_PROBE_OK
+deliberate_overflow_drops=1579
+AGENTOS_SECURITY_OK
+shell_ready_ms=50.620 mcp_ready_ms=49.111 launch_to_init_done_ms=43.789 init_us=413 guest_used_bytes=14766080 host_rss_kib=58912
+host_denials=12
+agentos# AGENTOS_PROBE_OK
+agentos# frozen_cpu_delta_us=0 wake_us=65
+AGENTOS_MCP_OK
+shell_ready_ms=56.149 mcp_ready_ms=55.020 launch_to_init_done_ms=49.789 init_us=472 guest_used_bytes=13303808 host_rss_kib=56400
+agentos# {"tools":27,"branches":5,"spawnMs":0.5202500000000043,"frozenCpuDeltaUs":0,"wakeUs":55}
+agentos# AGENTOS_PROBE_OK
+agentos# model_readers=50 mapped_kib=204800 proportional_kib=4050
+AGENTOS_MODELS_OK
+shell_ready_ms=52.580 mcp_ready_ms=51.432 launch_to_init_done_ms=46.099 init_us=893 guest_used_bytes=16384000 host_rss_kib=64640
+agentos# AGENTOS_PROBE_OK
+agentos# Error: Os { code: 32, kind: BrokenPipe, message: "Broken pipe" }
+BONSAI_DESKTOP_GUARD_OK
+AGENTOS_GTK_EDITOR_OK
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=57.592 mcp_ready_ms=55.916 launch_to_init_done_ms=48.673 init_us=708 guest_used_bytes=17895424 host_rss_kib=45536
+agentos# AGENTOS_PROBE_OK
+BONSAI_IMAGE_GUARD_OK
+WARNING: Glycin running without sandbox. Bubblewrap (bwrap) doesn't work in the environment.
+WARNING: Glycin running without sandbox. Bubblewrap (bwrap) doesn't work in the environment.
+AGENTOS_COMPAT_OK
+shell_ready_ms=107.214 mcp_ready_ms=103.283 launch_to_init_done_ms=92.838 init_us=912 guest_used_bytes=18153472 host_rss_kib=64688
+agentos# {"idleBytes":134225920,"branchMs":1.2090829999997368,"allReadyMs":42.891749999999774,"overheadBytes":3608576,"discardMs":0.7442500000001928,"deniedBranch":3,"semanticTokens":258,"compactTokens":86,"semanticBytes":976,"receipt":"Total 42 credits"}
+{"tools":27,"branches":5,"spawnMs":0.741874999999709,"frozenCpuDeltaUs":0,"wakeUs":34}
+host_denials=1
+{"crashRestarts":3,"sdkSync":true,"checkpoint":true,"pendingBranch":true,"promotion":true,"whiteout":true,"rollback":true,"exclusive":true,"refusedCorruptDisk":true}
+agentos# {"reservation":62914560,"frozenAvailable":27062272,"deniedWhileFrozen":2,"reclaimed":true}
+{"samples":[{"size":12,"peak":14102528,"reserved":67108864},{"size":1,"peak":2715648,"reserved":17628160},{"size":3,"peak":4861952,"reserved":17628160},{"size":16,"peak":18374656,"reserved":17628160},{"size":1,"peak":2711552,"reserved":22968320},{"size":2,"peak":3768320,"reserved":22968320},{"size":1,"peak":2613248,"reserved":22968320},{"size":2,"peak":3768320,"reserved":22968320},{"size":1,"peak":2695168,"reserved":22968320},{"size":1,"peak":2764800,"reserved":22968320},{"size":1,"peak":2678784,"reserved":22968320},{"size":1,"peak":2797568,"reserved":22968320},{"size":1,"peak":2674688,"reserved":8388608}],"simultaneous":8,"reclaimed":true,"failureFallback":true}
+{"persisted":264,"verified":true}
+{"review":"ok","exitStatus":17,"isolated":true,"symlinkRejected":true,"handoff":true,"staleRejected":true,"artifactBytes":2097152}
+agentos# {"standardBytes":2196,"structuredBytes":1107}
+BONSAI_CONTEXT_OK
+agentos# {"winner":3,"elapsedMs":46.31579199999999,"isolatedChecks":true,"testEditsRejected":true,"rollback":true,"timeout":true,"noWinner":true,"regressionReproduced":true,"redundantEditSkipped":true,"baselineTimeout":true}
+BONSAI_INFERENCE_OK
+✔ cold and restore samples require console evidence (692.352667ms)
+agentos# {"fullTokens":261,"compactTokens":89,"editorReadback":true}
+{"width":1024,"height":640,"pngBytes":35209,"estimatedImageTokens":765,"fullTokens":285,"compactTokens":64,"estimatedFullSavingsPercent":62.75,"estimatedCompactSavingsPercent":91.63}
+{"width":1024,"height":640,"pngBytes":35096,"estimatedImageTokens":765,"fullTokens":285,"compactTokens":64,"estimatedFullSavingsPercent":62.75,"estimatedCompactSavingsPercent":91.63}
+agentos# AGENTOS_PROBE_OK
+agentos# Error: Os { code: 32, kind: BrokenPipe, message: "Broken pipe" }
+BONSAI_DESKTOP_GUARD_OK
+AGENTOS_GTK_EDITOR_OK
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=160.416 mcp_ready_ms=158.796 launch_to_init_done_ms=153.270 init_us=2314 guest_used_bytes=18915328 host_rss_kib=86048
+KVM device present
+Linux (none) 7.3.11-0-virt #1-Alpine SMP PREEMPT_DYNAMIC 2026-12-23 12:38:31 aarch64 Linux
+Firecracker v1.18.0
+source FC_SOURCE_READY
+first FC_CLONE_READY
+second FC_CLONE_READY
+source FC_SOURCE_UNCHANGED
+first FC_CLONE_ISOLATED
+second FC_CLONE_ISOLATED
+restored FC_RESTORED_ORIGINAL
+live FC_WORKER_BLOCKED
+live FC_CAPTURE_before
+live FC_CAPTURE_after
+live FC_SOURCE_ADVANCED
+after FC_REWOUND_after
+before FC_REWOUND_before
+BONSAI_TIMELINE_OK
+BONSAI_FIRECRACKER_OK
+
+Additional workflow, broker and decoder checks
+test tests::invalid_policy_fails_at_startup ... ok
+test tests::expired_and_overbroad_grants_are_denied ... ok
+test tests::twelve_denials_over_one_serial_connection ... ok
+test tests::tls_injects_once_and_blocks_reflection_redirects_and_oversized_replies ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test preview_never_grants_authority_or_accepts_secrets ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+agentos# {"learned":[["alpha"],["beta"]],"priority":["second"],"fullSuite":2,"winner":"edit","fallbacks":4}
+agentos# {"resumed":true,"staleDenied":true,"tamperDenied":true,"timeout":true,"branchesRemaining":0,"jobsRemaining":0}
+BONSAI_GRANT_OK
+agentos# BONSAI_JOB_GUARD_OK
+BONSAI_HTTP_OK
+host_denials=3
+Desktop pin, operator checks and decoder verification
+build/v5-guard-desktop.log:agentos# AGENTOS_PROBE_OK
+build/v5-guard-desktop.log:agentos# BONSAI_DESKTOP_GUARD_OK
+build/v5-guard-desktop.log:AGENTOS_GTK_EDITOR_OK
+build/v5-guard-desktop.log:AGENTOS_WINDOWS_OK
+build/v5-guard-desktop.log:AGENTOS_APP_WINDOW_OK
+build/v5-guard-desktop.log:AGENTOS_DESKTOP_OK
+build/v5-guard-desktop.log:shell_ready_ms=118.328 mcp_ready_ms=116.417 launch_to_init_done_ms=110.128 init_us=476 guest_used_bytes=18153472 host_rss_kib=69824
+build/v5-guard-compat.log:agentos# AGENTOS_PROBE_OK
+build/v5-guard-compat.log:BONSAI_IMAGE_GUARD_OK
+build/v5-guard-compat.log:Verified org.bonsai.Editor with preview.html
+build/v5-guard-compat.log:Verified org.bonsai.Browser with Bonsai Preview
+build/v5-guard-compat.log:AGENTOS_COMPAT_OK
+build/v5-guard-compat.log:shell_ready_ms=51.137 mcp_ready_ms=50.060 launch_to_init_done_ms=45.239 init_us=447 guest_used_bytes=17895424 host_rss_kib=69728
+build/v5-guard-workstation.log:agentos# AGENTOS_PROBE_OK
+build/v5-guard-workstation.log:agentos# Error: Os { code: 32, kind: BrokenPipe, message: "Broken pipe" }
+build/v5-guard-workstation.log:BONSAI_DESKTOP_GUARD_OK
+build/v5-guard-workstation.log:AGENTOS_GTK_EDITOR_OK
+build/v5-guard-workstation.log:AGENTOS_WINDOWS_OK
+build/v5-guard-workstation.log:AGENTOS_APP_WINDOW_OK
+build/v5-guard-workstation.log:AGENTOS_DESKTOP_OK
+build/v5-guard-workstation.log:shell_ready_ms=99.536 mcp_ready_ms=98.292 launch_to_init_done_ms=92.842 init_us=3030 guest_used_bytes=18915328 host_rss_kib=85984
+build/v5-ui.log:agentos# AGENTOS_PROBE_OK
+build/v5-ui.log:agentos# BONSAI_DESKTOP_GUARD_OK
+build/v5-ui.log:AGENTOS_GTK_EDITOR_OK
+build/v5-ui.log:AGENTOS_WINDOWS_OK
+build/v5-ui.log:AGENTOS_APP_WINDOW_OK
+build/v5-ui.log:AGENTOS_DESKTOP_OK
+build/v5-ui.log:shell_ready_ms=73.198 mcp_ready_ms=69.131 launch_to_init_done_ms=60.494 init_us=883 guest_used_bytes=18153472 host_rss_kib=69856
+build/v5-ui.log:agentos# AGENTOS_PROBE_OK
+build/v5-ui.log:agentos# BONSAI_DESKTOP_GUARD_OK
+build/v5-ui.log:AGENTOS_GTK_EDITOR_OK
+build/v5-ui.log:AGENTOS_WINDOWS_OK
+build/v5-ui.log:AGENTOS_APP_WINDOW_OK
+build/v5-ui.log:AGENTOS_DESKTOP_OK
+build/v5-ui.log:shell_ready_ms=105.821 mcp_ready_ms=103.125 launch_to_init_done_ms=97.130 init_us=2353 guest_used_bytes=18915328 host_rss_kib=85968
+Host audit protocol fixtures (expected rejections)
+✔ drained (31.157375ms)
+✔ truncated (15.83725ms)
+✔ missing seal (20.785667ms)
+✔ missing event (15.097292ms)
+✔ duplicate seal (10.295709ms)
+✔ invalid UTF-8 (9.923417ms)
+✔ overlong (10.015083ms)
+✔ counter rollback (11.209167ms)
+✔ reported loss (27.430709ms)
+✔ timeout (1523.308708ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1739.692042
+Immediate-close guest receipts
+  20 {"persisted":264,"verified":true}
+
+HTTP, CLI and OCI verification
+agentos# {"version":"codex-cli 0.130.0","uid":"1000","help":true,"execHelp":true}
+{"userAgent":"bonsai/0.130.0 (Linux Unknown; aarch64) unknown (bonsai; 1.0)","threads":0}
+agentos# {"version":"2.1.358 (Claude Code)","uid":1000,"offline":true}
+{"help":true,"projectConfig":true}
+BONSAI_HTTP_OK
+host_denials=3
+{"image":"docker.io/library/alpine:3.25.1","architecture":"arm64","diff":"sha256:9a47fce9f53680ba207d0536d94f1ed4c16d65db13dc6cea7af8daed9fd072b0","uid":1000,"promoted":true,"rolledBack":true}
+
+Dependency, skill, attachment and recovery tests
+agentos# {"round":1,"digest":"9acd9965c595c10667d76ccb1e8dae97518336aa2b7f389a4c320f97b6b87fb7","files":2,"bytes":57,"imageBytes":4096,"staticSkillCheck":false,"branches":8,"connectedMs":449.1868749999999,"testedMs":862.4671250000001,"tamperDenied":true,"symlinkDenied":true}
+agentos# {"round":2,"digest":"9acd9965c595c10667d76ccb1e8dae97518336aa2b7f389a4c320f97b6b87fb7","files":2,"bytes":57,"imageBytes":4096,"staticSkillCheck":false,"branches":8,"connectedMs":152.09895799999958,"testedMs":1119.7915839999996,"tamperDenied":true,"symlinkDenied":true}
+agentos# BONSAI_DEPS_WITH_WORKSPACE_OK
+BONSAI_ALL_DISKS_OK
+{"crashRestarts":3,"sdkSync":true,"checkpoint":true,"pendingBranch":true,"promotion":true,"whiteout":true,"rollback":true,"exclusive":true,"refusedCorruptDisk":true}
+{"skill":{"digest":"beecc8b852210e3c72ac4c5c48f112ae031b1653322c42270802542790d6ddb0","files":1,"bytes":95,"imageBytes":4096,"staticSkillCheck":true},"hiddenDenied":true,"unsafeDenied":true}
+
+ARM64 Windows console applications on the workstation profile
+wine-11.21
+0054:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+0044:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+004c:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+004c:err:ole:start_rpcss Failed to open RpcSs service
+002c:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+0094:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+0094:err:winediag:process_attach failed to load libgnutls, no support for pfx import/export
+009c:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+002c:err:setupapi:SetupDiInstallDevice Failed to start service L"winebth" for device L"ROOT\\WINE\\winebth", error 1359.
+BonsaiWindows
+Written by Windows ARM64
+AGENTOS_WINE_OK
+shell_ready_ms=162.719 mcp_ready_ms=157.175 launch_to_init_done_ms=146.742 init_us=3039 guest_used_bytes=25161728 host_rss_kib=111824
+
+Software emulation smoke
+agentos# AGENTOS_PROBE_OK
+shell_ready_ms=1316.432 mcp_ready_ms=1289.218 launch_to_init_done_ms=1053.200 init_us=54204 guest_used_bytes=13086720 host_rss_kib=122648
+
+Combined headless image and kernel sizes
+ 9179144 build/kernel
+ 2203648 build/rootfs.squashfs
+ 11382792 total

@@ -1,5 +1,6 @@
 // Wrap the existing strict gate so every attempt, including errors, becomes a sample.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { setTimeout as wait } from "node:timers/promises";
@@ -9,16 +10,38 @@ const runs = Number(process.env.BOOT_RUNS || 100);
 const interval = Number(process.env.BOOT_INTERVAL_MS ?? 0);
 assert(Number.isInteger(runs) && runs > 0);
 assert(Number.isInteger(interval) && interval >= 0 && interval <= 2147483647);
+// New paths, same signed binary. This cannot simulate a new link or host restart.
+const install = process.env.FRESH_INSTALL;
+assert([undefined,"1","guest"].includes(install));
+if (install) assert(process.platform === "darwin" && process.env.QEMU && process.env.ACCEL === "hvf");
 for (let round = 1; round <= runs; round++) {
   if (round > 1 && interval) await wait(interval);
+  const env = {...process.env, BOOT_RUNS:"1"};
+  let dir;
+  if (install) {
+    dir = mkdtempSync("build/qemu-small/install-");
+    env.ROOTFS_IMAGE = dir+"/root.squashfs";
+    try {
+      if (install === "1") {
+        env.QEMU = dir+"/vmm";
+        execFileSync("/bin/cp",["-c",process.env.QEMU,env.QEMU]);
+      }
+      execFileSync("/bin/cp",["-c",process.env.ROOTFS_IMAGE || "build/rootfs.squashfs",env.ROOTFS_IMAGE]);
+    } catch (error) {
+      rmSync(dir,{recursive:true,force:true});
+      throw error;
+    }
+  }
   const startedAt = process.env.PRESSURE_TIMING ? Date.now() : undefined;
   const proc = spawn("build/bench", ["--strict"], {
-    stdio: ["ignore", "pipe", "pipe"], env: {...process.env, BOOT_RUNS:"1"},
+    stdio: ["ignore", "pipe", "pipe"], env,
   });
+  if (dir) proc.once("close", () => rmSync(dir,{recursive:true,force:true}));
   const exited = once(proc, "close");
   let diagnostic = "";
   proc.stderr.on("data", data => { diagnostic = (diagnostic + data).slice(-512); });
   const row = {kind:"strict", round, startedAt};
+  if (install) row.freshInstall = install === "1" ? true : "guest";
   if (interval) row.intervalMs = interval;
   for await (const line of createInterface({input:proc.stdout})) {
     if (!line.startsWith("shell_ready_ms=")) continue;
@@ -31,6 +54,11 @@ for (let round = 1; round <= runs; round++) {
     row.hostRssBytes = Number(values.host_rss_kib)*1024;
   }
   const [code] = await exited;
+  const trace = diagnostic.match(/vmm_main_ms=([\d.]+) vmm_init_ms=([\d.]+)/);
+  if (trace) {
+    row.vmmMainMs = Number(trace[1]);
+    row.vmmInitMs = Number(trace[2]);
+  }
   row.ok = code === 0 && Number.isFinite(row.shellMs) && row.shellMs < 100 && row.mcpMs < 100;
   if (!row.ok) {
     process.exitCode = 1;

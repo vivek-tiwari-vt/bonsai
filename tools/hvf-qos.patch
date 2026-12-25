@@ -1,0 +1,32 @@
+--- a/system/main.c
++++ b/system/main.c
+@@ -25,0 +26 @@
++#include <pthread/qos.h>
+@@ -47,0 +49,4 @@
++    /* Bonsai: let latency-sensitive VMs opt into foreground scheduling. */
++    if (getenv("BONSAI_FOREGROUND")) {
++        pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
++    }
+@@ -70,0 +76,8 @@
++    /* Bonsai: let latency-sensitive VMs opt into foreground scheduling. */
++    if (getenv("BONSAI_FOREGROUND")) {
++        pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
++    }
++    if (getenv("BONSAI_BOOT_TRACE")) {
++        puts("BONSAI_VMM_MAIN");
++        fflush(stdout);
++    }
+@@ -71,0 +85,4 @@
++    if (getenv("BONSAI_BOOT_TRACE")) {
++        puts("BONSAI_VMM_INIT");
++        fflush(stdout);
++    }
+--- a/accel/hvf/hvf-accel-ops.c
++++ b/accel/hvf/hvf-accel-ops.c
+@@ -50,0 +51 @@
++#include <pthread/qos.h>
+@@ -160,0 +162,4 @@
++    /* Bonsai: let latency-sensitive VMs opt into foreground scheduling. */
++    if (getenv("BONSAI_FOREGROUND")) {
++        pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
++    }

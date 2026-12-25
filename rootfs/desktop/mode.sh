@@ -23,7 +23,8 @@ detach() {
         done
         rmdir "$group"
     fi
-    if [ "$(readlink "$socket" || true)" = "$state/user/ui.sock" ]; then unlink "$socket"; fi
+    if mounted "$socket"; then umount "$socket"; fi
+    if [ -f "$socket" ]; then unlink "$socket"; fi
     for mount in /desktop/dev/pts /desktop/dev /desktop/proc /desktop/sys /desktop/tmp /desktop/run /desktop "$state"; do
         if mounted "$mount"; then umount "$mount"; fi
     done
@@ -78,5 +79,9 @@ while [ ! -S "$state/user/ui.sock" ]; do
     fi
     sleep 0.1
 done
-ln -s "$state/user/ui.sock" "$socket"
+# Pin the listening inode before accepting requests. A desktop process can
+# replace its own runtime path, but cannot redirect the operator's connection.
+: > "$socket"
+mount -o bind "$state/user/ui.sock" "$socket"
+test -S "$socket"
 trap - EXIT

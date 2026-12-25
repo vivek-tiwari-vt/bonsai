@@ -8,7 +8,7 @@ use aya::{Ebpf, programs::TracePoint};
 use event::Event;
 use serde_json::json;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
@@ -71,31 +71,58 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut log = open_log()?;
     // Only the recorder can write the optional host-owned audit stream.
     let mut audit = if fs::exists("/dev/bonsai-audit")? {
-        let mut port = OpenOptions::new().write(true).open("/dev/bonsai-audit")?;
+        let mut port = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/bonsai-audit")?;
         port.write_all(b"{\"guest_dropped_events\":0}\n")?;
         Some(port)
     } else {
         None
     };
     let mut bytes = log.metadata()?.len();
-    let mut fd = libc::pollfd {
-        fd: events.as_raw_fd(),
+    let pollfd = |fd| libc::pollfd {
+        fd,
         events: libc::POLLIN,
         revents: 0,
     };
+    let mut fds = [
+        pollfd(events.as_raw_fd()),
+        pollfd(audit.as_ref().map_or(-1, AsRawFd::as_raw_fd)),
+    ];
+    let mut finishing = false;
+    let mut forwarded = 0u64;
     fs::write("/run/agentos/recorder.pid", std::process::id().to_string())?;
     loop {
-        // SAFETY: poll borrows one initialized descriptor for this call.
-        if unsafe { libc::poll(&mut fd, 1, -1) } < 0 {
+        // An exact 1024-event batch needs one more nonblocking check for EOF.
+        let timeout = if finishing { 0 } else { -1 };
+        // SAFETY: poll borrows the initialized array. It ignores negative fds.
+        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) } < 0 {
             let error = io::Error::last_os_error();
             if error.kind() == io::ErrorKind::Interrupted {
                 continue;
             }
             return Err(error.into());
         }
+        if fds[1].revents != 0 {
+            let mut request = [0];
+            audit
+                .as_mut()
+                .ok_or("audit unavailable")?
+                .read_exact(&mut request)?;
+            if request != *b"F" {
+                return Err("unexpected audit control".into());
+            }
+            finishing = true;
+            fds[1].fd = -1;
+        }
+        let mut drained = false;
         // Sample even if producers keep the ring continuously readable.
         for _ in 0..1024 {
-            let Some(item) = events.next() else { break };
+            let Some(item) = events.next() else {
+                drained = true;
+                break;
+            };
             if item.len() != size_of::<Event>() {
                 return Err("invalid trace record".into());
             }
@@ -122,6 +149,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             log.write_all(line.as_bytes())?;
             if let Some(port) = &mut audit {
                 port.write_all(line.as_bytes())?;
+                forwarded += 1;
             }
             bytes += line.len() as u64;
         }
@@ -133,6 +161,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 writeln!(port, "{}", json!({"guest_dropped_events":total}))?;
             }
             reported = total;
+        }
+        if finishing && drained {
+            let mut port = audit.take().ok_or("audit unavailable")?;
+            writeln!(
+                port,
+                "{}",
+                json!({"audit_end":forwarded,"guest_dropped_events":total})
+            )?;
+            // Keep the kernel guards attached until the host terminates the VM.
+            finishing = false;
         }
     }
 }

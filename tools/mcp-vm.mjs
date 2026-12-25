@@ -13,11 +13,15 @@ const directory = mkdtempSync("/tmp/bonsai-mcp-");
 const path = directory + "/control";
 let guest;
 let peer;
-function close() {
+function stop() {
   peer?.destroy();
   server.close();
   guest?.kill();
   process.stdin.destroy();
+}
+function close() {
+  if (audit) audit();
+  else stop();
 }
 const server = createServer((client) => {
   peer = client;
@@ -33,7 +37,7 @@ process.on("exit", () => {
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, close);
 const auditPath = directory + "/audit";
 const audit = process.env.AUDIT_LOG
-  ? await auditStream(auditPath, process.env.AUDIT_LOG, close) : null;
+  ? await auditStream(auditPath, process.env.AUDIT_LOG, stop) : null;
 process.stdin.on("end", close);
 process.stdout.on("error", close);
 server.listen(path, () => {
@@ -63,7 +67,6 @@ server.listen(path, () => {
   guest.stdout.on("data", ready);
   guest.stdout.pipe(process.stderr);
   guest.on("exit", (code) => {
-    audit?.();
     if (code) process.exitCode = code;
     close();
   });

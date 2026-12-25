@@ -76,8 +76,8 @@ secret detection.
    previous completion. This is independent of the optional prefix. The
    cache key includes the model tag, context ID, complete rendered input
    and output limit. Do not change the tag's underlying model during a session.
-   A shared prefix saves transfer into the controller. No inference-engine
-   KV reuse is assumed for different prompts.
+   A shared prefix saves transfer into the controller. The default Ollama
+   path makes no claims about engine KV reuse for different prompts.
 
 Each server holds up to 16 prefixes and 16 completed replies in RAM.
 Entries expire from insertion and evict oldest first. The server retains
@@ -101,6 +101,79 @@ generation for two simultaneous identical requests. With the model initially
 unloaded but locally installed, the pair completed in 2,206.72 ms. The
 following 100 hits took 0.14 ms median and 3.25 ms p95 including the MCP
 round trip. This measures exact reply retrieval only.
+
+## Reuse prompt tokens across different questions
+
+To share an engine's key/value state for a trusted project, use the optional
+[llama.cpp server](https://github.com/ggml-org/llama.cpp/blob/b13710/tools/server/README.md)
+on a private Unix socket. This mode replaces the Ollama endpoint while
+retaining the same MCP tools. The guest image and guest permissions are unchanged.
+
+Use a dedicated server, directory and controller per project. Keep the
+parent directories private and use a trusted model and executable. The
+controller requires a canonical directory owned by its user with mode 0700
+and a socket owned by that user. It checks the endpoint identity and a single
+matching local GGUF model with a context of at least 4,096 tokens. Local
+processes with the same privileges can still use the socket. Never share
+the daemon between tenants or expose the socket to a guest.
+
+Install [llama.cpp b13710](https://github.com/ggml-org/llama.cpp/releases/tag/b13710)
+on the host. The tested macOS ARM64 archive had SHA-256
+`b7230e12bf630c17c6a152aed77c5c9f9e2e154203013c0e54d5c1be7febb55d`.
+The following example uses the previously installed Qwen model from the
+private Ollama directory. Verify the bytes before loading.
+
+```sh
+umask 077
+folder=$(mktemp -d "$(pwd -P)/build/kv.XXXXXXXX")
+export BONSAI_KV_SOCKET="$folder/model.sock" BONSAI_MODEL=qwen2.5-coder:0.5b
+export BONSAI_INFERENCE_CACHE_SECONDS=300
+hash=20693aeb02c63304e263a72453b6ab89e1c700a87c6948cac523ac1e6f7cade0
+model="build/inference/.ollama/models/blobs/sha256-$hash"
+echo "$hash  $model" | shasum -a 256 -c - || exit 1
+llama-server --offline --host "$BONSAI_KV_SOCKET" -m "$model" --alias "$BONSAI_MODEL" \
+    --no-webui --no-slots -np 1 -c 4096 --cache-ram 0 &
+engine=$!
+trap 'kill "$engine" 2>/dev/null || true' EXIT
+# After the server reports that it is listening, run the local benchmark.
+node tests/inference/kv.mjs
+```
+
+To use the service in production tooling, pass the same three exported
+variables to `node tools/inference.mjs` while the engine is live. Restart
+both for a different project or model. Use a socket path of at most 103 bytes. Without a
+positive cache lifetime the server rejects the KV configuration.
+
+Pass a shared `context_id` to request `cache_prompt` for the rendered prompt.
+The one engine slot serializes requests, keeping the last prefix available.
+Plain requests disable prefix lookup. An intervening request can replace
+the slot. The engine may retain tokens from any request until replaced or
+stopped. Controller TTL and eviction only govern handles and exact replies.
+Exit the engine to end its session. Keep secrets out of prompts and logs.
+
+Every decoded reply reports `kvReusedTokens` and `evaluatedTokens` from engine
+timings. Their sum must match `promptTokens`. This path returns a complete
+response with `firstTextMs:null`. Check `prefillMs` separately from `decodeMs`.
+Leave `reuse` false to require fresh decoding. Exact hits and joined calls
+skip additional engine work and omit these KV counters.
+
+### M2 prefix benchmark
+
+The [raw run](../tests/inference/kv-m2.jsonl) records an initial request
+separately (1,223.24 ms), followed by 12 distinct questions on one synthetic
+price list. Each question ran once per mode. The two modes alternated and
+successive questions differed. All 25 requests generated new output.
+
+| Median across 12 questions | Full prompt | Shared context |
+| --- | ---: | ---: |
+| Reused prompt tokens | 0 | 874 |
+| Evaluated prompt tokens | 890 | 16 |
+| Prompt processing | 413.18 ms | 24.61 ms |
+| Controller generation time | 436.18 ms | 49.01 ms |
+
+The measured 8.9× ratio applies to short answers and a long common prefix.
+The slowest shared call took 279.91 ms. The trial excludes process and model
+startup and makes no prediction about longer responses or answer quality.
 
 ## Verify and measure
 

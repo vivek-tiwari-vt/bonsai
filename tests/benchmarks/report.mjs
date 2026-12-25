@@ -10,7 +10,8 @@ for (const path of process.argv.slice(2)) {
       continue;
     }
     const spacing = row.intervalMs && `interval=${row.intervalMs}ms`;
-    const key = [row.kind, row.name || row.count, row.ram, row.cpus, spacing].filter(Boolean).join(" ");
+    const installation = row.freshInstall && (row.freshInstall === "guest" ? "fresh-root" : "fresh-vmm-and-root");
+    const key = [row.kind, row.name || row.count, row.ram, row.cpus, spacing, installation].filter(Boolean).join(" ");
     if (!byTest.has(key)) byTest.set(key, []);
     byTest.get(key).push(row);
   }

@@ -100,6 +100,17 @@ try {
     ["context",{directory:"src/outside"}],["context",{directory:"../"}],
     ["transfer",{paths:["src/outside/etc/passwd"]}],["transfer",{paths:[path],contents:[]}],
   ]) assert.equal((await client.callTool({name:"sys.fs."+name,arguments:{branch,...args}})).isError,true);
+  // Consecutive siblings share a pinned parent, but each leaf must be
+  // checked separately. Switch parents and overwrite a repeated path.
+  await run("touch src/lib/probe; ln -s probe src/lib/link; chmod 700 src/lib/probe");
+  const paths = ["src/lib/probe","src/lib/probe","other","src/lib/probe"];
+  await call("sys.fs.transfer",{branch,paths,contents:["old","new","side","final"]});
+  assert.deepEqual((await call("sys.fs.transfer",{branch,paths})).contents,["final","final","side","final"]);
+  for (const destination of ["src/lib/link","src/lib/../../other","src/pipe"]) {
+    const arguments_ = {branch,paths:["src/lib/probe",destination],contents:["kept","denied"]};
+    assert.equal((await client.callTool({name:"sys.fs.transfer",arguments:arguments_})).isError,true);
+  }
+  await run('test "$(cat src/lib/probe)" = kept; test -x src/lib/probe; test -L src/lib/link; test "$(cat other)" = side; rm src/lib/link src/lib/probe other');
   await run("echo changed > "+path);
   assert.deepEqual((await search({query})).matches,[]);
   await run("rm src/pipe src/outside src/.hidden");

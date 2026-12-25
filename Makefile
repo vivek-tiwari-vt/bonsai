@@ -50,6 +50,11 @@ verify-workflows: all tests/external_mcp/node_modules/.package-lock.json
 verify-scheduling verify-audit verify-review verify-select verify-breakers: all tests/external_mcp/node_modules/.package-lock.json
 	ACCEL=$(ACCEL) node tests/external_mcp/$(@:verify-%=%).mjs
 
+.PHONY: verify-audit-protocol
+verify-audit: verify-audit-protocol
+verify-audit-protocol:
+	node --test tests/external_mcp/audit.test.mjs
+
 .PHONY: verify-context verify-select verify-inference verify-kvm-runner verify-cache verify-skills desktop-preview benchmark-firecracker benchmark-compression
 verify-context: all tests/external_mcp/node_modules/.package-lock.json
 	ACCEL=$(ACCEL) node tests/external_mcp/context.mjs > build/context.jsonl

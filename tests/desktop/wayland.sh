@@ -2,7 +2,9 @@
 # Exercise a real Wayland connection in a disposable Alpine builder.
 set -eu
 apk add --no-cache su-exec weston weston-backend-headless weston-shell-kiosk \
-    wayland-libs-client wayland-libs-cursor libxkbcommon font-dejavu socat jq
+    wayland-libs-client wayland-libs-cursor libxkbcommon font-dejavu socat jq libseccomp-dev
+cc -Os -Wall -Wextra -Werror rootfs/desktop/session-guard.c -lseccomp \
+    -o /usr/bin/bonsai-session-guard
 export XDG_RUNTIME_DIR=/tmp/bonsai-user HOME=/tmp/bonsai-user/home
 mkdir -p "$HOME"
 chmod 700 "$XDG_RUNTIME_DIR"

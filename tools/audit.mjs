@@ -1,48 +1,82 @@
-// One host-owned file per VM. Store the final digest separately from the log.
+// A receipt covers the bytes delivered through the guest's final drain marker.
+// Retain its digest separately. Neither file authenticates a compromised host.
 import { createHash } from "node:crypto";
-import { closeSync, fsyncSync, openSync, writeFileSync } from "node:fs";
+import { closeSync, fsyncSync, lstatSync, openSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { isAbsolute } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 import { once } from "node:events";
 
-export async function auditStream(path, file, abort) {
+function syncParent(file) {
+  const dir = openSync(dirname(file), "r");
+  try { fsyncSync(dir); } finally { closeSync(dir); }
+}
+
+export async function auditStream(path, file, stop) {
   if (!isAbsolute(file)) throw Error("AUDIT_LOG requires an absolute path");
+  const receipt = file + ".receipt";
+  if (lstatSync(receipt, {throwIfNoEntry:false})) {
+    throw Object.assign(Error("Audit receipt already exists"), {code:"EEXIST"});
+  }
   const fd = openSync(file, "wx", 0o600);
   const hash = createHash("sha256");
   const server = createServer();
-  let connected = false;
+  const decoder = new TextDecoder("utf-8", {fatal:true, ignoreBOM:true});
+  let peer, timer;
   let finished = false;
-  let tail = "";
+  let tail = Buffer.alloc(0);
   let bytes = 0;
   let records = 0;
+  let events = 0;
   let dropped = 0;
+
   function finish(error) {
     if (finished) return;
     finished = true;
+    clearTimeout(timer);
     if (server.listening) server.close();
+    peer?.destroy();
     try { fsyncSync(fd); } catch (e) { error ??= e; }
     try { closeSync(fd); } catch (e) { error ??= e; }
-    if (error || tail || !records) {
-      console.error("Audit stream incomplete", error?.message || "");
-      process.exitCode = 1;
-      abort();
-      return;
-    }
-    console.error(JSON.stringify({audit_sha256:hash.digest("hex"), records, bytes, guest_dropped_events:dropped}));
-  }
-  server.on("connection", peer => {
-    connected = true;
-    server.close();
-    peer.setEncoding("utf8");
-    peer.on("data", chunk => {
+    try {
+      if (error) throw error;
+      const result = {audit_sha256:hash.digest("hex"),records,bytes,events,guest_dropped_events:dropped};
+      const out = openSync(receipt, "wx", 0o600);
       try {
-        bytes += Buffer.byteLength(chunk);
+        writeFileSync(out, JSON.stringify(result)+"\n");
+        fsyncSync(out);
+      } finally { closeSync(out); }
+      syncParent(file);
+      console.error(JSON.stringify(result));
+      if (dropped) process.exitCode = 1;
+    } catch {
+      // Never echo an untrusted event or a parser's input excerpt on stderr.
+      console.error("Audit stream incomplete");
+      process.exitCode = 1;
+    }
+    stop();
+  }
+
+  server.on("connection", client => {
+    if (peer || finished) return client.destroy();
+    peer = client;
+    server.close();
+    peer.on("error", finish);
+    peer.on("close", () => finish(Error("audit disconnected")));
+    peer.on("end", () => finish(Error("missing audit drain")));
+    peer.on("data", chunk => {
+      if (finished) return;
+      try {
+        bytes += chunk.length;
         if (bytes > 64 * 1024 * 1024) throw Error("64 MiB audit limit reached");
-        const frames = (tail + chunk).split("\n");
-        tail = frames.pop();
+        const data = tail.length ? Buffer.concat([tail,chunk]) : chunk;
+        const boundary = data.lastIndexOf(10)+1;
+        tail = data.subarray(boundary);
         if (tail.length > 4096) throw Error("oversized audit frame");
-        for (const line of frames) {
-          if (line.length > 4096) throw Error("oversized audit frame");
+        if (!boundary) return;
+        const complete = data.subarray(0,boundary);
+        let ended = false;
+        for (const line of decoder.decode(complete).slice(0,-1).split("\n")) {
+          if (ended || Buffer.byteLength(line) > 4096) throw Error("invalid audit frame");
           const row = JSON.parse(line);
           if (Object.hasOwn(row, "guest_dropped_events")) {
             const total = row.guest_dropped_events;
@@ -50,27 +84,37 @@ export async function auditStream(path, file, abort) {
               throw Error("invalid audit loss counter");
             }
             dropped = total;
-          } else if (!records || !Number.isSafeInteger(row.cgroup) || typeof row.op !== "string") {
-            throw Error("invalid audit record");
+            if (Object.hasOwn(row, "audit_end")) {
+              if (!timer || !records || row.audit_end !== events || tail.length) {
+                throw Error("audit count mismatch");
+              }
+              ended = true;
+            }
+          } else {
+            if (!records || !Number.isSafeInteger(row.cgroup) || typeof row.op !== "string" ||
+                Object.hasOwn(row,"audit_end")) throw Error("invalid audit record");
+            events++;
           }
           records++;
         }
-        writeFileSync(fd, chunk);
-        hash.update(chunk);
+        writeFileSync(fd, complete);
+        hash.update(complete);
         fsyncSync(fd);
-      } catch (error) {
-        peer.destroy();
-        finish(error);
-      }
+        if (ended) finish();
+      } catch (error) { finish(error); }
     });
-    peer.on("error", finish);
-    peer.on("end", () => finish());
-    peer.on("close", () => finish(Error("audit socket closed unexpectedly")));
   });
-  server.listen(path);
-  try { await once(server, "listening"); }
-  catch (error) { closeSync(fd); throw error; }
+  try {
+    syncParent(file);
+    server.listen(path);
+    await once(server, "listening");
+  } catch (error) { closeSync(fd); throw error; }
+
   return () => {
-    if (!connected) finish(Error("guest did not connect"));
+    if (finished || timer) return;
+    if (!peer) return finish(Error("guest did not connect"));
+    // Leave time for the SDK to reap the bridge before its two-second timeout.
+    timer = setTimeout(() => finish(Error("audit drain timeout")), 1500);
+    peer.write("F");
   };
 }

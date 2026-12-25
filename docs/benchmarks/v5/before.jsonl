@@ -1,0 +1,10 @@
+{"kind":"strict","round":1,"shellMs":117.286,"mcpMs":114.699,"setupDoneMs":107.624,"initMs":0.367,"usedBytes":13307904,"hostRssBytes":59211776,"ok":false}
+{"kind":"strict","round":2,"shellMs":51.848,"mcpMs":50.599,"setupDoneMs":45.491,"initMs":0.437,"usedBytes":13512704,"hostRssBytes":59310080,"ok":true}
+{"kind":"strict","round":3,"shellMs":43.701,"mcpMs":42.427,"setupDoneMs":37.975,"initMs":0.402,"usedBytes":13496320,"hostRssBytes":58982400,"ok":true}
+{"kind":"strict","round":4,"shellMs":44.292,"mcpMs":43.288,"setupDoneMs":38.615,"initMs":0.426,"usedBytes":13500416,"hostRssBytes":58884096,"ok":true}
+{"kind":"strict","round":5,"shellMs":45.125,"mcpMs":43.85,"setupDoneMs":38.936,"initMs":0.419,"usedBytes":13496320,"hostRssBytes":58884096,"ok":true}
+{"kind":"strict","round":6,"shellMs":43.448,"mcpMs":42.297,"setupDoneMs":37.65,"initMs":0.418,"usedBytes":13271040,"hostRssBytes":58834944,"ok":true}
+{"kind":"strict","round":7,"shellMs":42.394,"mcpMs":41.361,"setupDoneMs":36.541,"initMs":0.395,"usedBytes":13471744,"hostRssBytes":58818560,"ok":true}
+{"kind":"strict","round":8,"shellMs":46.976,"mcpMs":45.9,"setupDoneMs":40.944,"initMs":0.427,"usedBytes":13275136,"hostRssBytes":59162624,"ok":true}
+{"kind":"strict","round":9,"shellMs":58.84,"mcpMs":57.041,"setupDoneMs":50.841,"initMs":0.838,"usedBytes":13279232,"hostRssBytes":59260928,"ok":true}
+{"kind":"strict","round":10,"shellMs":44.85,"mcpMs":43.793,"setupDoneMs":39.191,"initMs":0.427,"usedBytes":13488128,"hostRssBytes":59211776,"ok":true}

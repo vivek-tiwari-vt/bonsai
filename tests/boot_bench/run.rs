@@ -69,6 +69,18 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
         }
         Ok(())
     };
+    // Optional markers from the small HVF build, on the same launch clock.
+    if env::var_os("BONSAI_BOOT_TRACE").is_some() {
+        until(b"BONSAI_VMM_MAIN")?;
+        let entry = start.elapsed();
+        until(b"BONSAI_VMM_INIT")?;
+        let setup = start.elapsed();
+        eprintln!(
+            "vmm_main_ms={:.3} vmm_init_ms={:.3}",
+            entry.as_secs_f64() * 1000.0,
+            setup.as_secs_f64() * 1000.0,
+        );
+    }
     until(b"AGENTOS_INIT_US=")?;
     let to_init = start.elapsed();
     until(b"AGENTOS_MCP_READY")?;

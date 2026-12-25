@@ -74,13 +74,17 @@ On a Linux workstation with DRM, seat access and input devices, `agentctl mode s
 
 The packaged catalog at `/etc/bonsai/apps.json` is operator-owned. Use an array of entries with a display name, a kind and a target. Native executables, AppImages and Windows utilities need trusted paths. Flatpak accepts an installed application ID and Nix accepts an installable. Supply the corresponding runtimes in the extension before selecting Flatpak, Nix, Wine or Proton. An optional assistant executable receives the task as a single line on stdin. No model or API key is bundled.
 
-The writable UI socket belongs to UID 1001. The launcher receives a short allowlist of desktop environment variables and executes the configured program directly. Only mount extensions you trust. A compromised desktop application could act with the same UI permissions as its user.
+The packaged launcher runs with `--operator-only`. It checks Linux peer credentials before reading any request and accepts only guest UID 0. The supervisor bind-mounts the listening socket at `/run/agentos/ui.sock` so replacing the desktop-owned path cannot redirect requests. The MCP bridge and console remain privileged. The standalone development launcher permits same-user clients by default.
+
+[The session guard](session-guard.c) applies no-new-privileges and seccomp after dropping to UID 1001. Weston, Niri, the shell, catalog applications and their descendants inherit it. It limits new sockets to Unix and Netlink, blocks namespace creation, tracing, mount operations and io_uring, and checks live denials before starting the session. Seatd remains a separate privileged process for physical seats. The packaged Glycin decoders additionally apply their stricter [image filter](image-guard.c).
+
+Keep the catalog and its contents trusted. Programs on this desktop share a user, display, D-Bus, Niri controls and writable home. The guard does not isolate them from each other. Use different VMs for different trust domains. Rebuild both the base and desktop images when upgrading the socket policy.
 
 An `agentd run --desktop` session gets a private runtime directory without the human desktop's sockets. For trusted applications, `agentd run --desktop --wayland` also binds the single display socket into that namespace as `/run/user/wayland-0`. The app can open windows and may access shared desktop resources such as the clipboard. The UI bridge, Niri management socket and session bus remain outside the private runtime. Close such applications before detaching the desktop.
 
 ## Development checks
 
 - `cargo test --locked --manifest-path crates/semantic-desktop/Cargo.toml` runs the launcher and bridge tests. Set `BONSAI_TEST_GUI=1` to open a real Iced test window. This host test uses a simulated Niri socket.
-- `make ACCEL=hvf verify-desktop` uses a real guest, Wayland compositor and Unix MCP transport. It checks the RAM gate, filters the launcher, changes its layout, launches applications on Niri, edits and reads Mousepad text, rejects an edit after focus changes and detaches the desktop. It does not require screenshots.
+- `make ACCEL=hvf verify-desktop` uses a real guest, Wayland compositor and Unix MCP transport. It checks the RAM gate, inherited process restrictions, denied socket access by UID 1001 and control after path replacement. It also filters the launcher, changes its layout, launches applications on Niri, edits and reads Mousepad text, rejects an edit after focus changes and detaches the desktop.
 - `rootfs/desktop/build.sh virtual` inside the Alpine builder creates a smaller Weston-only extension for a launcher smoke check. It deliberately omits Niri and the multiwindow check.
 - `tests/desktop/wayland.sh` is for an isolated disposable Alpine builder after compiling the Linux shell. It installs test dependencies in that container.

@@ -1,5 +1,5 @@
 //! One namespace per batch. Keep recursive search bounded even on a changing tree.
-use super::{open, resolve, run};
+use super::{open, parent_dir, read, resolve, split, write};
 use serde_json::{Value, json};
 use std::ffi::CString;
 use std::fs::{self, File};
@@ -12,34 +12,45 @@ pub(super) fn transfer(root: &Path, args: &Value) -> Result<Value> {
         .as_array()
         .filter(|items| (1..=64).contains(&items.len()) && items.iter().all(Value::is_string))
         .ok_or_else(|| Error::other("expected 1 to 64 paths"))?;
-    if let Some(contents) = args.get("contents") {
-        let values = contents
-            .as_array()
-            .filter(|items| items.len() == paths.len() && items.iter().all(Value::is_string))
-            .ok_or_else(|| Error::other("one string per path required"))?;
-        let mut bytes = 0;
-        for (path, content) in paths.iter().zip(values) {
-            let result = run(
-                root,
-                "sys.fs.write",
-                &json!({"path":path,"content":content}),
-            )?;
-            bytes += result["bytes"].as_u64().unwrap();
-        }
-        return Ok(json!({"written": paths.len(), "bytes":bytes}));
-    }
+    let writes = args
+        .get("contents")
+        .map(|contents| {
+            contents
+                .as_array()
+                .filter(|items| items.len() == paths.len() && items.iter().all(Value::is_string))
+                .ok_or_else(|| Error::other("one string per path required"))
+        })
+        .transpose()?;
     let mut contents = Vec::new();
     let mut bytes = 0;
-    for path in paths {
-        let mut result = run(root, "sys.fs.read", &json!({"path":path}))?;
-        let content = result["content"].take();
-        bytes += content.as_str().unwrap().len();
-        if bytes > 128 * 1024 {
-            return Err(Error::other("batch exceeds 128 KiB"));
+    // Pin only the most recent parent, just for this isolated request. Never
+    // cache file descriptors for leaves, which earlier writes may replace.
+    let mut pinned: Option<(&Path, File)> = None;
+    for (i, path) in paths.iter().enumerate() {
+        let (dir, leaf) = split(path.as_str().unwrap())?;
+        let parent = match &pinned {
+            Some((last, fd)) if *last == dir => fd,
+            _ => &pinned.insert((dir, parent_dir(root, dir)?)).1,
+        };
+        if let Some(values) = writes {
+            let data = values[i].as_str().unwrap().as_bytes();
+            write(parent, &leaf, data)?;
+            bytes += data.len();
+        } else {
+            let content = read(&open(parent, &leaf, libc::O_RDONLY)?)?;
+            bytes += content.len();
+            if bytes > 128 * 1024 {
+                return Err(Error::other("batch exceeds 128 KiB"));
+            }
+            contents.push(Value::String(content));
         }
-        contents.push(content);
     }
-    Ok(json!({"contents":contents,"bytes":bytes}))
+    if writes.is_some() {
+        return Ok(json!({"written":paths.len(),"bytes":bytes}));
+    }
+    let mut result = json!({"bytes":bytes});
+    result["contents"] = Value::Array(contents);
+    Ok(result)
 }
 
 const ENTRIES: usize = 16384;
@@ -218,6 +229,35 @@ pub(super) fn search(root: &Path, args: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batch_reopens_each_leaf_and_bounds_total_bytes() {
+        let root = std::env::temp_dir().join(format!("bonsai-transfer-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(root.join("sub")).unwrap();
+        let paths = json!(["sub/a", "sub/a", "b", "sub/a"]);
+        let contents = json!(["old", "new", "other", "final"]);
+        transfer(&root, &json!({"paths":paths,"contents":contents})).unwrap();
+        assert_eq!(
+            transfer(&root, &json!({"paths":paths})).unwrap()["contents"],
+            json!(["final", "final", "other", "final"])
+        );
+        std::os::unix::fs::symlink("a", root.join("sub/link")).unwrap();
+        for bad in ["sub/link", "sub/..", "sub/../b", "/sub/a", "sub/a\0tail"] {
+            let paths = json!(["sub/a", bad]);
+            assert!(transfer(&root, &json!({"paths":paths})).is_err());
+            assert!(transfer(&root, &json!({"paths":paths,"contents":["ok","no"]})).is_err());
+            assert_eq!(fs::read_to_string(root.join("sub/a")).unwrap(), "ok");
+        }
+        fs::write(root.join("b"), vec![b'x'; 32768]).unwrap();
+        assert_eq!(
+            transfer(&root, &json!({"paths":vec!["b";4]})).unwrap()["bytes"],
+            131072
+        );
+        assert!(transfer(&root, &json!({"paths":vec!["b";5]})).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn batch_and_live_context_stay_in_tree() {
         let root = std::env::temp_dir().join(format!("bonsai-context-{}", std::process::id()));

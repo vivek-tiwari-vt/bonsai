@@ -5,12 +5,13 @@ const require = createRequire(new URL("../external_mcp/package.json", import.met
 const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
 const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
 
-export async function connect(port, model = "qwen2.5-coder:0.5b", cacheSeconds = 0) {
+export async function connect(port, model = "qwen2.5-coder:0.5b", cacheSeconds = 0, socketPath) {
   const client = new Client({name:"bonsai-inference-check", version:"1"});
   const transport = new StdioClientTransport({
     command:process.execPath,
     args:[fileURLToPath(new URL("../../tools/inference.mjs", import.meta.url))],
     env:{BONSAI_INFERENCE_PORT:String(port), BONSAI_MODEL:model,
+      ...(socketPath ? {BONSAI_KV_SOCKET:socketPath} : {}),
       BONSAI_INFERENCE_CACHE_SECONDS:String(cacheSeconds)},
   });
   await client.connect(transport, {timeout:10000});

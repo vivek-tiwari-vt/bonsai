@@ -8,10 +8,10 @@ case "${DESKTOP_BACKEND:-niri}" in
     niri)
         seatd -g desktop &
         export LIBSEAT_BACKEND=seatd
-        exec su-exec 1001:1001 dbus-run-session -- niri --config /etc/bonsai/niri.kdl ;;
+        exec su-exec 1001:1001 bonsai-session-guard dbus-run-session -- niri --config /etc/bonsai/niri.kdl ;;
     virtual)
         # A real Wayland server for software rendering in a VM without DRM.
-        exec su-exec 1001:1001 /bin/sh -ec '
+        exec su-exec 1001:1001 bonsai-session-guard /bin/sh -ec '
             weston --backend=headless --renderer=pixman --shell=kiosk-shell.so --socket=bonsai --idle-time=0 &
             server=$!
             trap "kill $server || true" EXIT
@@ -26,7 +26,7 @@ case "${DESKTOP_BACKEND:-niri}" in
                 # Nested Niri gives the VM real toplevels and focus without a hardware seat.
                 LIBGL_ALWAYS_SOFTWARE=1 dbus-run-session -- niri --config /etc/bonsai/niri.kdl
             else
-                /usr/bin/semantic-desktop --socket /run/user/ui.sock --catalog /etc/bonsai/apps.json
+                /usr/bin/semantic-desktop --operator-only --socket /run/user/ui.sock --catalog /etc/bonsai/apps.json
             fi
         ' ;;
     *) echo 'expected DESKTOP_BACKEND=niri or virtual' >&2; exit 2 ;;

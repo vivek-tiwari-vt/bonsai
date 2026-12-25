@@ -5,6 +5,45 @@ DESKTOP_BACKEND=virtual agentctl mode set headful || { cat /run/agentos/desktop.
 trap 'agentctl mode set headless' EXIT
 test -S /run/agentos/ui.sock
 sleep 1
+guarded() {
+    for path in /proc/[0-9]*/comm; do
+        if grep -qx "$1" "$path" 2>/dev/null; then
+            status=${path%/comm}/status
+            grep -q '^Uid:[[:space:]]*1001[[:space:]]' "$status"
+            grep -q '^CapEff:[[:space:]]*0*$' "$status"
+            grep -q '^NoNewPrivs:[[:space:]]*1' "$status"
+            grep -q '^Seccomp:[[:space:]]*2' "$status"
+            return 0
+        fi
+    done
+    echo "missing desktop process: $1" >&2
+    return 1
+}
+guarded weston
+guarded semantic-deskto
+# Use the existing raw Unix relay in the extension's disposable runtime.
+# Both clients reach the same socket. Its owner must not gain operator access.
+mkdir /desktop/run/agentos
+cp /bin/mcp-sysbus /desktop/run/agentos/relay
+ln -s /run/user/ui.sock /desktop/run/agentos/mcp.sock
+request='{"name":"sys.ui.get_tree","arguments":{}}'
+reply=$(echo "$request" | chroot /desktop /run/agentos/relay --stdio)
+echo "$reply" | grep -q '"layout":"dock"'
+chroot /desktop /sbin/su-exec 1001:1001 /bin/sh -ec '
+    test "$(id -u)" = 1001
+    test -x /run/agentos/relay
+    test -S /run/agentos/mcp.sock
+    test -w /run/agentos/mcp.sock
+'
+denied=$(echo "$request" | chroot /desktop /sbin/su-exec 1001:1001 /run/agentos/relay --stdio 2>/dev/null || true)
+test -z "$denied"
+rm /desktop/run/agentos/mcp.sock /desktop/run/agentos/relay
+rmdir /desktop/run/agentos
+# Replacing the desktop-owned path must not redirect the supervisor's requests.
+chroot /desktop /sbin/su-exec 1001:1001 /bin/sh -ec '
+    mv /run/user/ui.sock /run/user/original
+    touch /run/user/ui.sock
+'
 call_ui() {
     reply=$({
         echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"desktop-probe","version":"1"}}}'
@@ -23,6 +62,7 @@ call_ui() {
 }
 call_ui get_tree '{}'
 echo "$reply" | grep -q '"layout":"dock"'
+echo BONSAI_DESKTOP_GUARD_OK
 call_ui act '{"node_id":"search","action":"set_text","value":"Term"}'
 call_ui act '{"node_id":"tiles","action":"click"}'
 call_ui get_tree '{}'
@@ -57,9 +97,11 @@ if [ -x /desktop/usr/bin/niri ]; then
     test -n "$shell"
     call_ui act '{"node_id":"app-0","action":"click"}'
     wait_focused foot
+    guarded foot
     call_ui act '{"node_id":"clear","action":"click"}'
     call_ui act '{"node_id":"app-1","action":"click"}'
     wait_focused '.*Mousepad'
+    guarded mousepad
     # Wait for GTK to register its focused editor with the accessibility bus.
     attempts=0
     while :; do

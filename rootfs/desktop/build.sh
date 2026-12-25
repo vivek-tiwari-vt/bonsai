@@ -22,7 +22,8 @@ case "${1:-workstation}" in
         set -- ;;
     *) echo 'expected workstation or virtual' >&2; exit 2 ;;
 esac
-apk --root "$stage" --initdb add --no-cache busybox musl libgcc su-exec \
+apk add --no-cache libseccomp-dev
+apk --root "$stage" --initdb add --no-cache busybox musl libgcc su-exec libseccomp \
     libxkbcommon wayland-libs-client wayland-libs-cursor font-dejavu foot \
     weston weston-backend-headless weston-shell-kiosk "$@"
 mkdir -p "$stage/etc/bonsai" "$stage/dev/pts" "$stage/run" "$stage/proc" "$stage/sys" "$stage/tmp"
@@ -31,6 +32,8 @@ echo 'desktop:x:1001:1001:Bonsai Desktop:/run/user/home:/bin/sh' >> "$stage/etc/
 echo 'desktop:x:1001:' >> "$stage/etc/group"
 install -m 755 "$CARGO_TARGET_DIR/debug/semantic-desktop" "$stage/usr/bin/"
 install -m 755 rootfs/desktop/session.sh "$stage/usr/bin/bonsai-session"
+cc -Os -Wall -Wextra -Werror rootfs/desktop/session-guard.c -lseccomp \
+    -o "$stage/usr/bin/bonsai-session-guard"
 sh rootfs/desktop/compat/install.sh "$stage"
 install -m 644 rootfs/desktop/apps.json rootfs/desktop/niri.kdl "$stage/etc/bonsai/"
 if [ -x "$stage/usr/bin/niri" ]; then
@@ -43,7 +46,7 @@ else
 fi
 if [ -d "$stage/usr/libexec/glycin-loaders" ]; then
     # The guest disables user namespaces, so never rely on bubblewrap fallback.
-    apk add --no-cache patchelf libseccomp-dev
+    apk add --no-cache patchelf
     cc -Os -shared -fPIC -Wall -Wextra -Werror rootfs/desktop/image-guard.c -lseccomp \
         -o "$stage/usr/lib/bonsai-image-guard.so"
     test -f "$stage/usr/lib/libseccomp.so.2"

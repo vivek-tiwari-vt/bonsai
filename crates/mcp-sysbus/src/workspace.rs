@@ -115,24 +115,37 @@ fn open(parent: &File, name: &CStr, flags: i32) -> Result<File> {
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 
-fn resolve(root: &Path, path: &str) -> Result<(File, CString)> {
+fn parent_dir(root: &Path, path: &Path) -> Result<File> {
     let mut dir = File::open(root)?;
-    let mut components = Path::new(path).components().peekable();
-    while let Some(Component::Normal(part)) = components.next() {
+    for part in path.components() {
+        let Component::Normal(part) = part else {
+            return Err(Error::other("expected relative workspace file"));
+        };
         let name = CString::new(part.as_encoded_bytes())?;
-        if components.peek().is_none() {
-            return Ok((dir, name));
-        }
         dir = open(&dir, &name, libc::O_RDONLY | libc::O_DIRECTORY)?;
     }
-    Err(Error::other("expected relative workspace file"))
+    Ok(dir)
+}
+
+fn split(path: &str) -> Result<(&Path, CString)> {
+    let path = Path::new(path);
+    match (path.parent(), path.file_name()) {
+        (Some(dir), Some(leaf)) => Ok((dir, CString::new(leaf.as_encoded_bytes())?)),
+        _ => Err(Error::other("expected relative workspace file")),
+    }
+}
+
+fn resolve(root: &Path, path: &str) -> Result<(File, CString)> {
+    let (dir, leaf) = split(path)?;
+    Ok((parent_dir(root, dir)?, leaf))
 }
 
 fn read(file: &File) -> Result<String> {
-    if !file.metadata()?.is_file() {
+    let meta = file.metadata()?;
+    if !meta.is_file() {
         return Err(Error::other("expected regular file"));
     }
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(meta.len().min(LIMIT) as usize + 1);
     file.take(LIMIT + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > LIMIT {
         return Err(Error::other("file exceeds 32 KiB"));
@@ -143,7 +156,11 @@ fn read(file: &File) -> Result<String> {
 fn chunk(file: &File, args: &Value) -> Result<Value> {
     let offset = args["offset"].as_u64().unwrap_or(0);
     let limit = args["chunk_bytes"].as_u64().unwrap_or(LIMIT);
-    let size = file.metadata()?.len();
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(Error::other("expected regular file"));
+    }
+    let size = meta.len();
     if offset > size || !(4..=LIMIT).contains(&limit) {
         return Err(Error::other("invalid byte offset or chunk size"));
     }
@@ -160,6 +177,21 @@ fn chunk(file: &File, args: &Value) -> Result<Value> {
     };
     let next = offset + text.len() as u64;
     Ok(json!({"content":text, "file_bytes":size, "next_offset":(next < size).then_some(next)}))
+}
+
+fn write(parent: &File, leaf: &CStr, bytes: &[u8]) -> Result<()> {
+    let mode = match open(parent, leaf, libc::O_RDONLY) {
+        Ok(file) => {
+            let meta = file.metadata()?;
+            if !meta.is_file() {
+                return Err(Error::other("expected regular file"));
+            }
+            meta.permissions().mode()
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0o600,
+        Err(e) => return Err(e),
+    };
+    replace(parent, leaf, bytes, mode)
 }
 
 fn replace(parent: &File, name: &CStr, bytes: &[u8], mode: u32) -> Result<()> {
@@ -211,33 +243,18 @@ pub fn run(root: &Path, name: &str, args: &Value) -> Result<Value> {
         return package_tool(root, name, args);
     }
     let (parent, leaf) = resolve(root, required(args, "path")?)?;
-    let file = match open(&parent, &leaf, libc::O_RDONLY) {
-        Ok(f) if f.metadata()?.is_file() => Some(f),
-        Ok(_) => return Err(Error::other("expected regular file")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && name == "sys.fs.write" => None,
-        Err(e) => return Err(e),
-    };
-    let mode = if let Some(f) = &file {
-        f.metadata()?.permissions().mode()
-    } else {
-        0o600
-    };
-    let content = || {
-        read(
-            file.as_ref()
-                .ok_or_else(|| Error::other("file not found"))?,
-        )
-    };
+    if name == "sys.fs.write" {
+        let bytes = required(args, "content")?.as_bytes();
+        write(&parent, &leaf, bytes)?;
+        return Ok(json!({"bytes":bytes.len()}));
+    }
+    let file = open(&parent, &leaf, libc::O_RDONLY)?;
+    let content = || read(&file);
     let bytes = match name {
         "sys.fs.read" if args.get("offset").is_some() || args.get("chunk_bytes").is_some() => {
-            return chunk(
-                file.as_ref()
-                    .ok_or_else(|| Error::other("file not found"))?,
-                args,
-            );
+            return chunk(&file, args);
         }
         "sys.fs.read" => return Ok(json!({"content":content()?})),
-        "sys.fs.write" => required(args, "content")?.as_bytes().to_vec(),
         "sys.fs.patch" => {
             let mut doc: Value = serde_json::from_str(&content()?)?;
             *doc.pointer_mut(required(args, "pointer")?)
@@ -263,7 +280,12 @@ pub fn run(root: &Path, name: &str, args: &Value) -> Result<Value> {
         }
         _ => return Err(Error::other("unsupported file tool")),
     };
-    replace(&parent, &leaf, &bytes, mode)?;
+    replace(
+        &parent,
+        &leaf,
+        &bytes,
+        file.metadata()?.permissions().mode(),
+    )?;
     Ok(json!({"bytes":bytes.len()}))
 }
 
