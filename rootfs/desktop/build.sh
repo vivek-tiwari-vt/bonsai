@@ -1,0 +1,41 @@
+#!/bin/sh
+# Run from the repository root in the isolated Alpine builder.
+set -eu
+export CARGO_HOME=/src/build/desktop-linux/cargo CARGO_TARGET_DIR=/src/build/desktop-linux/target
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+mkdir -p "$CARGO_HOME" "$CARGO_TARGET_DIR"
+cargo build -j "${JOBS:-2}" --locked --manifest-path crates/semantic-desktop/Cargo.toml
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+mkdir -p "$stage/etc/apk"
+cp -R /etc/apk/keys /etc/apk/repositories "$stage/etc/apk/"
+case "${1:-workstation}" in
+    workstation)
+        output=build/desktop.squashfs
+        set -- dbus seatd niri mousepad netsurf mesa-egl mesa-gles mesa-dri-gallium pipewire ;;
+    virtual)
+        output=build/desktop-virtual.squashfs
+        set -- ;;
+    *) echo 'expected workstation or virtual' >&2; exit 2 ;;
+esac
+apk --root "$stage" --initdb add --no-cache busybox musl libgcc su-exec \
+    libxkbcommon wayland-libs-client wayland-libs-cursor font-dejavu foot \
+    weston weston-backend-headless weston-shell-kiosk "$@"
+mkdir -p "$stage/etc/bonsai" "$stage/dev/pts" "$stage/run" "$stage/proc" "$stage/sys" "$stage/tmp"
+chmod 755 "$stage"
+echo 'desktop:x:1001:1001:Bonsai Desktop:/run/user/home:/bin/sh' >> "$stage/etc/passwd"
+echo 'desktop:x:1001:' >> "$stage/etc/group"
+install -m 755 "$CARGO_TARGET_DIR/debug/semantic-desktop" "$stage/usr/bin/"
+install -m 755 rootfs/desktop/session.sh "$stage/usr/bin/bonsai-session"
+sh rootfs/desktop/compat/install.sh "$stage"
+install -m 644 rootfs/desktop/apps.json rootfs/desktop/niri.kdl "$stage/etc/bonsai/"
+if [ -x "$stage/usr/bin/niri" ]; then
+    # The launcher stays offline even when a browser defaults to a remote homepage.
+    printf '%s\n' '#!/bin/sh' 'exec /usr/bin/netsurf-gtk3 about:blank' > "$stage/usr/bin/bonsai-browser"
+    chmod 755 "$stage/usr/bin/bonsai-browser"
+    chroot "$stage" /usr/bin/niri validate --config /etc/bonsai/niri.kdl
+else
+    echo '[{"name":"Terminal","kind":"native","target":"/usr/bin/foot"}]' > "$stage/etc/bonsai/apps.json"
+fi
+mksquashfs "$stage" "$output.part" -noappend -comp gzip -no-xattrs -no-progress -mem 64M -processors "${JOBS:-2}"
+mv "$output.part" "$output"

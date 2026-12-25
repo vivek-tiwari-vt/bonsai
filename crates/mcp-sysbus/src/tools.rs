@@ -1,0 +1,322 @@
+use crate::{Result, frame, jobs, number, optional, required};
+use serde_json::{Value, json};
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Error, Read, Seek, SeekFrom, Write};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+const UI: &str = "/run/agentos/ui.sock";
+
+pub fn list() -> Vec<Value> {
+    schemas(Path::new(UI).exists())
+}
+
+pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
+    let mut tools = Vec::new();
+    let mut add = |name: &str, description: &str, properties: Value, required: &[&str]| {
+        tools.push(json!({"name":name,"description":description,"inputSchema":{
+            "type":"object","properties":properties,"required":required,"additionalProperties":false
+        }}));
+    };
+    let s = json!({"type":"string"});
+    let i = json!({"type":"integer","minimum":1});
+    add(
+        "sys.state.checkpoint",
+        "Seal workspace and return snapshot ID",
+        json!({"label":s}),
+        &["label"],
+    );
+    add(
+        "sys.state.branch",
+        "Create writable clones",
+        json!({"snapshot":s,"count":i}),
+        &["snapshot"],
+    );
+    for (tool, desc) in [
+        ("sys.state.diff", "Return byte changes"),
+        ("sys.state.commit", "Promote branch and discard active view"),
+        ("sys.state.discard", "Drop uncommitted branch"),
+    ] {
+        add(tool, desc, json!({"branch":s}), &["branch"]);
+    }
+    add(
+        "sys.state.rollback",
+        "Restore checkpoint and discard active view",
+        json!({"snapshot":s}),
+        &["snapshot"],
+    );
+    for (tool, desc) in [
+        (
+            "sys.proc.run",
+            "Run an isolated command, returning a job handle if still running after 5 s",
+        ),
+        (
+            "sys.proc.spawn",
+            "Start an isolated service, frozen after idle_ms without a wake request (default 500)",
+        ),
+    ] {
+        add(
+            tool,
+            desc,
+            json!({"program":s,"args":{"type":"array","items":s},"branch":s,"idle_ms":i,
+                   "egress":{"type":"boolean","default":false,"description":"Grant access to the host credential broker for this session"}}),
+            &["program"],
+        );
+    }
+    add(
+        "sys.proc.memory",
+        "Read guest memory use in bytes",
+        json!({}),
+        &[],
+    );
+    add(
+        "sys.mode.set",
+        "Attach or detach the operator-provided desktop image",
+        json!({"mode":{"type":"string","enum":["headful","headless"]},
+        "backend":{"type":"string","enum":["virtual","niri"],"default":"niri"}}),
+        &["mode"],
+    );
+    for (tool, desc) in [
+        (
+            "sys.proc.inspect",
+            "Inspect exit code, resource use and trailing 8 KiB of each output stream without waking",
+        ),
+        ("sys.proc.freeze", "Freeze a service"),
+        ("sys.proc.wake", "Resume a service and reset idle timer"),
+        ("sys.proc.stop", "Terminate a service cgroup"),
+    ] {
+        add(tool, desc, json!({"id":i}), &["id"]);
+    }
+    add(
+        "sys.fs.read",
+        "Read UTF-8 file up to 32 KiB",
+        json!({"path":s,"branch":s}),
+        &["path"],
+    );
+    add(
+        "sys.fs.write",
+        "Atomically replace workspace file",
+        json!({"path":s,"branch":s,"content":s}),
+        &["path", "content"],
+    );
+    add(
+        "sys.fs.patch",
+        "Replace existing JSON node by JSON Pointer",
+        json!({"path":s,"branch":s,"pointer":s,"value":{}}),
+        &["path", "pointer", "value"],
+    );
+    add(
+        "sys.fs.index",
+        "Build a branch-local word index over up to 64 selected text files",
+        json!({"paths":{"type":"array","items":s},"branch":s}),
+        &["paths"],
+    );
+    add(
+        "sys.fs.search",
+        "Find a substring in one path or an exact case-sensitive word in the workspace index",
+        json!({"path":s,"branch":s,"query":s}),
+        &["query"],
+    );
+    add(
+        "sys.flight.logs",
+        "Read recent kernel events, optionally filtered by cgroup",
+        json!({"cgroup":i,"limit":i}),
+        &[],
+    );
+    add(
+        "sys.pkg.list",
+        "List the workspace's tool attachments",
+        json!({"branch":s}),
+        &[],
+    );
+    for (tool, description) in [
+        (
+            "sys.pkg.attach",
+            "Append existing tools/<name>/bin to PATH in future unprivileged sessions",
+        ),
+        (
+            "sys.pkg.detach",
+            "Remove a workspace tool directory from future sessions",
+        ),
+    ] {
+        add(tool, description, json!({"branch":s,"name":s}), &["name"]);
+    }
+    if desktop {
+        add(
+            "sys.ui.get_tree",
+            "Read current desktop tree",
+            json!({}),
+            &[],
+        );
+        add(
+            "sys.ui.act",
+            "Dispatch an accessible widget action",
+            json!({"node_id":s,"action":{"type":"string","enum":["click","set_text","submit"]},
+                   "value":{"type":"string","maxLength":4096,"description":"Up to 4096 UTF-8 bytes"}}),
+            &["node_id", "action"],
+        );
+    }
+    tools
+}
+
+fn command(cmd: &mut Command) -> Result<String> {
+    let mut child = cmd
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut pipe = child.stdout.take().unwrap();
+    let mut out = vec![];
+    let result = (&mut pipe).take(256 * 1024 + 1).read_to_end(&mut out);
+    // Drain even on oversized diffs so agentctl can restore its temporary read-only mount.
+    let drain = io::copy(&mut pipe, &mut io::sink());
+    let status = child.wait()?;
+    result?;
+    drain?;
+    if !status.success() {
+        return Err(Error::other(format!("guest tool failed ({status})")));
+    }
+    if out.len() > 256 * 1024 {
+        return Err(Error::other("result exceeds 256 KiB"));
+    }
+    String::from_utf8(out).map_err(Error::other)
+}
+
+fn state(name: &str, args: &Value) -> Result<Value> {
+    let mut cmd = Command::new("/bin/agentctl");
+    match name {
+        "sys.state.checkpoint" => {
+            let output = command(cmd.args(["checkpoint", "create", required(args, "label")?]))?;
+            Ok(json!({"snapshot":output.trim()}))
+        }
+        "sys.state.branch" => {
+            let output = command(cmd.args([
+                "branch",
+                "spawn",
+                required(args, "snapshot")?,
+                "--count",
+                &number(args, "count", 1)?.to_string(),
+            ]))?;
+            Ok(json!({"branches":output.lines().collect::<Vec<_>>()}))
+        }
+        _ => {
+            let op = name.strip_prefix("sys.state.").unwrap();
+            let arg = if op == "rollback" {
+                "snapshot"
+            } else {
+                "branch"
+            };
+            let output = command(cmd.args(["branch", op, required(args, arg)?]))?;
+            if op == "diff" {
+                Ok(json!({"changes":serde_json::from_str::<Value>(&output)?}))
+            } else {
+                Ok(json!({"ok":true}))
+            }
+        }
+    }
+}
+
+fn flight(args: &Value) -> Result<Value> {
+    let mut input = File::open("/run/agentos/flight.jsonl")?;
+    let offset = input.metadata()?.len().saturating_sub(65536);
+    input.seek(SeekFrom::Start(offset))?;
+    let limit = number(args, "limit", 50)?.min(100) as usize;
+    let filter = args.get("cgroup");
+    let mut events = Vec::new();
+    for line in BufReader::new(input.take(65536))
+        .lines()
+        .skip(usize::from(offset != 0))
+    {
+        if let Ok(event) = serde_json::from_str::<Value>(&line?) {
+            if filter.is_none_or(|id| event["cgroup"] == *id) {
+                events.push(event);
+            }
+        }
+    }
+    events.drain(..events.len().saturating_sub(limit));
+    Ok(json!({"events":events}))
+}
+
+fn ui(name: &str, args: &Value) -> Result<Value> {
+    let mut socket = UnixStream::connect(UI)?;
+    let timeout = Some(Duration::from_secs(2));
+    socket.set_read_timeout(timeout)?;
+    socket.set_write_timeout(timeout)?;
+    writeln!(socket, "{}", json!({"name":name,"arguments":args}))?;
+    let value: Value = serde_json::from_slice(&frame(&mut BufReader::new(socket))?)?;
+    if let Some(error) = value["error"].as_str() {
+        return Err(Error::other(error.to_string()));
+    }
+    Ok(value)
+}
+
+fn memory(meminfo: &str) -> Result<Value> {
+    let bytes = |key: &str| {
+        meminfo
+            .lines()
+            .find_map(|line| line.strip_prefix(key))
+            .and_then(|value| value.trim().strip_suffix(" kB"))
+            .and_then(|v| v.parse::<u64>().ok())
+            .and_then(|v| v.checked_mul(1024))
+            .ok_or_else(|| Error::other("invalid guest memory metrics"))
+    };
+    let total = bytes("MemTotal:")?;
+    let available = bytes("MemAvailable:")?;
+    let used = total
+        .checked_sub(available)
+        .ok_or_else(|| Error::other("inconsistent guest memory metrics"))?;
+    Ok(json!({"used_bytes":used,"total_bytes":total,"available_bytes":available}))
+}
+
+#[test]
+fn measures_guest_memory_in_bytes() {
+    assert_eq!(
+        memory("MemTotal:  1024 kB\nMemFree: 4 kB\nMemAvailable:  1000 kB\n").unwrap()["used_bytes"],
+        24576
+    );
+    assert!(memory("MemTotal: 10 kB\nMemAvailable: 11 kB\n").is_err());
+    assert!(memory("MemTotal: 1024 kB\n").is_err());
+}
+
+fn mode(args: &Value) -> Result<Value> {
+    let mode = required(args, "mode")?;
+    let mut cmd = Command::new("/bin/agentctl");
+    cmd.env_clear().env("PATH", "/bin:/sbin:/usr/bin:/usr/sbin");
+    if args["backend"] == "virtual" {
+        cmd.env("DESKTOP_BACKEND", "virtual");
+    }
+    let status = cmd
+        .args(["mode", "set", mode])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .status()?;
+    if !status.success() {
+        return Err(Error::other("desktop mode switch failed"));
+    }
+    Ok(json!({"mode":mode}))
+}
+
+pub fn call(registry: &jobs::Registry, name: &str, args: &Value) -> Result<Value> {
+    match name {
+        "sys.mode.set" => mode(args),
+        "sys.proc.memory" => memory(&std::fs::read_to_string("/proc/meminfo")?),
+        "sys.flight.logs" => flight(args),
+        _ if name.starts_with("sys.state.") => state(name, args),
+        _ if name.starts_with("sys.proc.") => jobs::tool(registry, name, args),
+        _ if name.starts_with("sys.ui.") => ui(name, args),
+        _ if name.starts_with("sys.fs.") || name.starts_with("sys.pkg.") => {
+            let mut cmd = Command::new("/sbin/agentd");
+            cmd.arg("run");
+            if let Some(id) = optional(args, "branch")? {
+                cmd.args(["--branch", id]);
+            }
+            let output =
+                command(cmd.args(["/bin/mcp-sysbus", "--workspace", name, &args.to_string()]))?;
+            Ok(serde_json::from_str(&output)?)
+        }
+        _ => Err(Error::other("unsupported tool")),
+    }
+}

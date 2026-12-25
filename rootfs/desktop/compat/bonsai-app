@@ -1,0 +1,128 @@
+#!/bin/sh
+# Run from the trusted console or from a UID 1000 agentd desktop session.
+set -eu
+fail() { echo "bonsai-app: $*" >&2; exit 1; }
+usage() {
+    echo 'usage: bonsai-app [--branch ID] doctor [KIND] | install APP_ID KIND SOURCE | [--wayland] run APP_ID [ARGS...]' >&2
+    exit 2
+}
+if [ "$(id -u)" = 0 ]; then
+    [ "$(cat /proc/1/comm)" = agentd ] || fail "requires the guest console"
+    branch=
+    if [ "${1:-}" = --branch ]; then
+        [ "$#" -gt 2 ] && [ -n "$2" ] || usage
+        branch=$2
+        shift 2
+    fi
+    if [ "${1:-}" = --wayland ]; then
+        [ "${2:-}" = run ] || usage
+        shift
+        set -- --desktop --wayland /usr/bin/bonsai-app "$@"
+    else
+        set -- --desktop /usr/bin/bonsai-app "$@"
+    fi
+    if [ -n "$branch" ]; then set -- --branch "$branch" "$@"; fi
+    exec /sbin/agentd run "$@"
+fi
+[ "$(id -u)" = 1000 ] && [ -d /workspace ] || fail "requires an agentd desktop session"
+cd /workspace
+umask 077
+
+runtime() {
+    case "$1" in
+        native|appimage) return 0 ;;
+        wine|flatpak) command -v "$1" >/dev/null ;;
+        nix) command -v nix-store >/dev/null ;;
+        proton) command -v proton >/dev/null && [ -d /opt/steam ] ;;
+        *) fail "unknown runtime $1" ;;
+    esac
+}
+check_runtime() { runtime "$1" || fail "$1 runtime unavailable in this extension"; }
+
+if [ "${1:-}" = doctor ]; then
+    [ "$#" -le 2 ] || usage
+    if [ "$#" = 2 ]; then
+        check_runtime "$2"
+        echo "$2 available"
+    else
+        for kind in native appimage flatpak nix wine proton; do
+            if runtime "$kind"; then echo "$kind available"; else echo "$kind unavailable"; fi
+        done
+    fi
+    exit 0
+fi
+[ "$#" -ge 2 ] || usage
+action=$1
+app=$2
+shift 2
+case "$app" in ''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9._-]*|*..*) fail "invalid app ID" ;; esac
+[ "${#app}" -le 128 ] || fail "app ID too long"
+base=/workspace/.bonsai-apps
+prefix=$base/$app
+[ ! -L "$base" ] && [ ! -L "$prefix" ] || fail "refusing linked app directory"
+export HOME="$prefix/home"
+export XDG_DATA_HOME="$HOME/data" XDG_CONFIG_HOME="$HOME/config" XDG_CACHE_HOME="$HOME/cache"
+export XDG_STATE_HOME="$HOME/state" FLATPAK_USER_DIR="$prefix/flatpak"
+export WINEPREFIX="$prefix/wine" STEAM_COMPAT_DATA_PATH="$prefix/proton"
+export STEAM_COMPAT_CLIENT_INSTALL_PATH=/opt/steam
+
+check_name() {
+    case "$1" in ''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9._+-]*) fail "expected a single filename" ;; esac
+}
+case "$action" in
+    install)
+        [ "$#" = 2 ] || usage
+        kind=$1
+        src=$2
+        check_runtime "$kind"
+        if [ "$kind" = nix ]; then
+            # Activate only pre-provisioned store paths. No builds or shared profile changes.
+            store=${src%/bin/*}
+            check_name "${store#/nix/store/}"
+            check_name "${src##*/}"
+            [ "$src" = "/nix/store/${store#/nix/store/}/bin/${src##*/}" ] && [ -x "$src" ] || fail "expected an installed Nix store binary"
+            nix-store --query --hash "$store" >/dev/null
+        else
+            check_name "$src"
+            [ -f "$src" ] && [ ! -L "$src" ] || fail "expected a regular file in /workspace"
+        fi
+        mkdir -p "$base"
+        mkdir "$prefix" || fail "app already exists or its directory is unavailable"
+        mkdir "$HOME"
+        case "$kind" in
+            flatpak)
+                flatpak install --user --noninteractive --no-deps --no-related --bundle "/workspace/$src"
+                flatpak info --user "$app" >/dev/null
+                ;;
+            nix) ln -s "$src" "$prefix/program" ;;
+            *)
+                mkdir "$prefix/bin"
+                cp "$src" "$prefix/bin/$src"
+                chmod 700 "$prefix/bin/$src"
+                printf '%s\n' "$src" > "$prefix/target"
+                ;;
+        esac
+        # Publish the runtime marker only after the complete installation succeeds.
+        printf '%s\n' "$kind" > "$prefix/kind"
+        ;;
+    run)
+        [ -f "$prefix/kind" ] || fail "app is not installed"
+        read -r kind < "$prefix/kind"
+        check_runtime "$kind"
+        case "$kind" in
+            flatpak) exec flatpak run --user "$app" "$@" ;;
+            nix) exec "$prefix/program" "$@" ;;
+        esac
+        read -r target < "$prefix/target"
+        check_name "$target"
+        program=$prefix/bin/$target
+        [ -f "$program" ] && [ ! -L "$program" ] || fail "missing program"
+        case "$kind" in
+            native) exec "$program" "$@" ;;
+            appimage) export APPIMAGE_EXTRACT_AND_RUN=1; exec "$program" "$@" ;;
+            wine) exec wine "$program" "$@" ;;
+            proton) mkdir -p "$STEAM_COMPAT_DATA_PATH"; exec proton run "$program" "$@" ;;
+        esac
+        ;;
+    *) usage ;;
+esac

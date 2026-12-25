@@ -1,0 +1,15 @@
+spawn-at-startup "/usr/bin/semantic-desktop" "--socket" "/run/user/ui.sock" "--catalog" "/etc/bonsai/apps.json"
+layout {
+    gaps 12
+    default-column-width { proportion 0.62; }
+}
+binds {
+    Mod+Return { spawn "foot"; }
+    Mod+Left { focus-column-left; }
+    Mod+Right { focus-column-right; }
+    Mod+Up { focus-workspace-up; }
+    Mod+Down { focus-workspace-down; }
+    Mod+F { toggle-window-floating; }
+    Mod+Q { close-window; }
+    Mod+Shift+E { quit; }
+}

@@ -1,7 +1,8 @@
 //! One command per session. The guest operator owns the console and the limits.
 use std::fs::{self, File};
 use std::io::{self, Error};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt, chown};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{self, Command, Stdio};
@@ -31,9 +32,30 @@ fn execute(group: &Path) -> io::Result<i32> {
     } else {
         None
     };
+    let desktop = args.peek().is_some_and(|a| a == "--desktop");
+    if desktop {
+        args.next();
+        if !Path::new("/desktop/workspace").is_dir() {
+            return Err(Error::other("desktop runtime unavailable"));
+        }
+    }
+    let wayland = args.peek().is_some_and(|a| a == "--wayland");
+    if wayland {
+        args.next();
+        if !desktop {
+            return Err(Error::other("--wayland requires --desktop"));
+        }
+    }
+    let allow_egress = args.peek().is_some_and(|a| a == "--egress");
+    if allow_egress {
+        args.next();
+        if !fs::exists(super::egress::SOCKET)? {
+            return Err(Error::other("host egress channel is unavailable"));
+        }
+    }
     if args.peek().is_none() {
         return Err(Error::other(
-            "usage: agentd run [--branch ID] PROGRAM [ARG ...]",
+            "usage: agentd run [--branch ID] [--desktop [--wayland]] [--egress] PROGRAM [ARG ...]",
         ));
     }
     let (_lease, workspace) = cow_branch::session(branch.as_deref())?;
@@ -65,6 +87,17 @@ fn execute(group: &Path) -> io::Result<i32> {
         .env("HOME", "/workspace")
         .stdin(Stdio::null())
         .current_dir(workspace);
+    if allow_egress {
+        child.env("AGENTOS_EGRESS", "1");
+    }
+    if desktop {
+        child.env("AGENTOS_DESKTOP", "1");
+    }
+    if wayland {
+        child
+            .env("WAYLAND_DISPLAY", "wayland-0")
+            .env("XDG_RUNTIME_DIR", "/run/user");
+    }
     // SAFETY: write is async-signal-safe. "0" moves the calling child before it can fork.
     unsafe {
         child.pre_exec(move || {
@@ -81,6 +114,9 @@ fn execute(group: &Path) -> io::Result<i32> {
 }
 
 pub fn run() -> io::Result<i32> {
+    if !Path::new("/run/agentos/recorder.pid").exists() {
+        return Err(Error::other("kernel recorder unavailable"));
+    }
     let group = Path::new("/sys/fs/cgroup").join(format!("session-{}", process::id()));
     fs::create_dir(&group)?;
     let result = execute(&group);
@@ -89,24 +125,82 @@ pub fn run() -> io::Result<i32> {
     result
 }
 
+fn private_desktop_runtime(flags: libc::c_ulong) -> io::Result<()> {
+    // Pin only the display socket before hiding /run. The desktop user's IPC,
+    // D-Bus and semantic control sockets must never enter an app's namespace.
+    let display = if env::var_os("WAYLAND_DISPLAY").is_some() {
+        let path = if Path::new("/usr/bin/niri").exists() {
+            c"/run/user/wayland-1"
+        } else {
+            c"/run/user/bonsai"
+        };
+        // SAFETY: O_PATH pins the socket inode without opening it as a regular file.
+        let fd = unsafe {
+            libc::open(
+                path.as_ptr(),
+                libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Err(Error::other(format!(
+                "pin Wayland socket: {}",
+                Error::last_os_error()
+            )));
+        }
+        // SAFETY: open returned an owned descriptor. File closes it after the bind.
+        let socket = unsafe { File::from_raw_fd(fd) };
+        let info = socket.metadata()?;
+        if !info.file_type().is_socket() || info.uid() != 1001 || info.nlink() != 1 {
+            return Err(Error::other("invalid desktop display socket"));
+        }
+        Some(socket)
+    } else {
+        None
+    };
+    super::mount(c"/run", c"tmpfs", flags, c"mode=755")?;
+    if let Some(socket) = display {
+        let source = std::ffi::CString::new(format!("/proc/self/fd/{}", socket.as_raw_fd()))?;
+        fs::create_dir("/run/user")?;
+        fs::set_permissions("/run/user", fs::Permissions::from_mode(0o700))?;
+        let path = "/run/user/wayland-0";
+        File::create(path)?;
+        super::mount_source(&source, c"/run/user/wayland-0", c"", libc::MS_BIND, c"")?;
+        // Only the private runtime is traversable by UID 1000. The original
+        // /run/user remains mode 0700 and belongs to the compositor's UID 1001.
+        chown(path, None, Some(1000))?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o770))?;
+        chown("/run/user", Some(1000), Some(1000))?;
+    }
+    Ok(())
+}
+
 pub fn turn() -> io::Result<()> {
     if process::id() != 1 {
         return Err(Error::other("turn requires a new PID namespace"));
     }
+    // A control client may use a private umask. The session must traverse its mountpoints.
+    // SAFETY: the namespace init is still single-threaded.
+    unsafe {
+        libc::umask(0o022);
+    }
+    let desktop = env::var_os("AGENTOS_DESKTOP").is_some();
     // sysfs binds its network view at mount time, before entering this namespace.
     let flags = libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
-    super::mount(c"/sys", c"sysfs", flags, c"")?;
-    super::mount(c"/sys/fs/cgroup", c"cgroup2", flags, c"")?;
     // Hide all sibling mounts and expose only the leased directory as /workspace.
     let private = libc::MS_NOSUID | libc::MS_NODEV;
-    super::mount(c"/tmp", c"tmpfs", private, c"mode=1777")?;
-    super::mount(c"/run", c"tmpfs", private | libc::MS_NOEXEC, c"mode=755")?;
-    fs::create_dir_all("/run/agentos/current")?;
+    let destination = if desktop {
+        c"/desktop/workspace"
+    } else {
+        super::mount(c"/desktop", c"tmpfs", flags, c"mode=000")?;
+        super::mount(c"/run", c"tmpfs", private | libc::MS_NOEXEC, c"mode=755")?;
+        fs::create_dir_all("/run/agentos/current")?;
+        c"/run/agentos/current"
+    };
     // SAFETY: the source is the pinned working directory and both strings are static.
     if unsafe {
         libc::mount(
             c".".as_ptr(),
-            c"/run/agentos/current".as_ptr(),
+            destination.as_ptr(),
             ptr::null(),
             libc::MS_BIND,
             ptr::null(),
@@ -115,11 +209,22 @@ pub fn turn() -> io::Result<()> {
     {
         return Err(Error::last_os_error());
     }
+    if desktop {
+        std::os::unix::fs::chroot("/desktop")?;
+        env::set_current_dir("/")?;
+        super::mount(c"/proc", c"proc", flags, c"")?;
+        private_desktop_runtime(private | libc::MS_NOEXEC)?;
+    }
+    super::mount(c"/sys", c"sysfs", flags, c"")?;
+    super::mount(c"/sys/fs/cgroup", c"cgroup2", flags, c"")?;
+    super::mount(c"/tmp", c"tmpfs", private, c"mode=1777")?;
     env::set_current_dir("/workspace")?;
+    let group = super::egress::GROUP;
+    let grants = usize::from(env::var_os("AGENTOS_EGRESS").is_some());
     // SAFETY: the single-threaded namespace init permanently drops guest root privileges.
     unsafe {
         if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
-            || libc::setgroups(0, ptr::null()) != 0
+            || libc::setgroups(grants, &group) != 0
             || libc::setgid(1000) != 0
             || libc::setuid(1000) != 0
         {
@@ -128,5 +233,8 @@ pub fn turn() -> io::Result<()> {
     }
     let mut args = env::args_os().skip(2);
     let program = args.next().ok_or_else(|| Error::other("missing program"))?;
-    Err(Command::new(program).args(args).exec())
+    Err(Command::new(program)
+        .env("PATH", mcp_sysbus::session_path())
+        .args(args)
+        .exec())
 }

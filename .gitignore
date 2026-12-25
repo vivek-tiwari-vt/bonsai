@@ -2,3 +2,4 @@
 /target/
 .DS_Store
 /docs/specification.md
+/tests/external_mcp/node_modules/

@@ -1,0 +1,15 @@
+[package]
+name = "ebpf-probes"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+aya-ebpf = "0.3"
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1

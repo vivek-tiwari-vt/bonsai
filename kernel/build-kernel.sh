@@ -1,7 +1,18 @@
 #!/bin/sh
 set -eu
-version=6.12.123
-digest=392e4f76ff9c70efabf4dc6d35ed340934b8b8c58e1c02fe8e19c53d842d37d5
+case ${1:-microvm} in
+    microvm)
+        version=6.12.123
+        digest=392e4f76ff9c70efabf4dc6d35ed340934b8b8c58e1c02fe8e19c53d842d37d5
+        target=build/kernel
+        profile="" ;;
+    workstation)
+        version=6.18.71
+        digest=d11c81147c62c5e79497a5b21c53e157cc76ffca768b677f52d8433664896536
+        target=build/workstation-kernel
+        profile=/src/kernel/workstation.config ;;
+    *) echo "unknown profile" >&2; exit 2 ;;
+esac
 archive=linux-$version.tar.xz
 cache=${CACHE_DIR:-/cache}
 src="$cache/linux-$version"
@@ -12,26 +23,28 @@ case $(uname -m) in
 esac
 mkdir -p build "$cache"
 if [ ! -f "$src/.extracted" ]; then
-    if [ -f "build/$archive" ]; then
-        cp "build/$archive" "$cache/$archive"
-    else
-        curl -fL --retry 3 -o "$cache/$archive" "https://cdn.kernel.org/pub/linux/kernel/v6.x/$archive"
+    if [ ! -f "build/$archive" ]; then
+        curl -fL --retry 3 -o "build/$archive.part" "https://cdn.kernel.org/pub/linux/kernel/v6.x/$archive"
+        mv "build/$archive.part" "build/$archive"
     fi
-    echo "$digest  $cache/$archive" | sha256sum -c -
-    tar -xJf "$cache/$archive" -C "$cache"
+    echo "$digest  build/$archive" | sha256sum -c -
+    tar -xJf "build/$archive" -C "$cache"
     touch "$src/.extracted"
 fi
 out="$cache/obj-$version-$arch"
 export KBUILD_BUILD_TIMESTAMP='1970-01-01 00:00:00 UTC' KBUILD_BUILD_USER=agentos KBUILD_BUILD_HOST=builder KBUILD_BUILD_VERSION=1
 make -s -C "$src" O="$out" tinyconfig
-(cd "$out" && "$src/scripts/kconfig/merge_config.sh" -m .config /src/kernel/microvm.config "/src/kernel/$arch.config")
+cat kernel/microvm.config "kernel/$arch.config" $profile > "$out/required.config"
+(cd "$out" && "$src/scripts/kconfig/merge_config.sh" -m .config required.config)
 make -s -C "$src" O="$out" olddefconfig
-cat kernel/microvm.config "kernel/$arch.config" > "$out/required.config"
+cp "$out/.config" "$target.config"
+missing=0
 while read -r flag; do
     case "$flag" in
-        CONFIG_*=y) grep -qx "$flag" "$out/.config" || { echo "Missing $flag" >&2; exit 1; } ;;
+        CONFIG_*=*) grep -qxF "$flag" "$out/.config" || { echo "Missing $flag" >&2; missing=1; } ;;
     esac
 done < "$out/required.config"
+[ "$missing" = 0 ] || exit 1
 make -s -C "$src" -j"${JOBS:-4}" O="$out" "$image"
-cp "$out/arch/$arch/boot/$image" build/kernel
-cp "$out/.config" build/kernel.config
+cp "$out/arch/$arch/boot/$image" "$target.tmp"
+mv "$target.tmp" "$target"

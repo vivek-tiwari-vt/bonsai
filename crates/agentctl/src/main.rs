@@ -1,11 +1,38 @@
 //! Guest console client for filesystem checkpoints and branch management.
 use cow_branch as cow;
-use std::io::{self, Error};
+use std::io::{self, Error, Read, Write};
+use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
 fn main() -> io::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let words: Vec<_> = args.iter().map(String::as_str).collect();
+    if let ["fetch", handle, url] = words.as_slice() {
+        let mut channel = UnixStream::connect("/dev/agentos-egress.sock")?;
+        channel.set_read_timeout(Some(std::time::Duration::from_secs(20)))?;
+        let request = serde_json::json!({"handle":handle, "url":url}).to_string();
+        if request.len() >= 4096 {
+            return Err(Error::other("request too large"));
+        }
+        writeln!(channel, "{request}")?;
+        let mut response = Vec::new();
+        channel.take(1024 * 1024).read_to_end(&mut response)?;
+        let result: serde_json::Value = serde_json::from_slice(&response)?;
+        if result["ok"] != true {
+            return Err(Error::other("egress denied"));
+        }
+        println!("{result}");
+        return Ok(());
+    }
+    if let ["mode", "set", mode @ ("headful" | "headless")] = words.as_slice() {
+        let status = std::process::Command::new("/sbin/desktop-mode")
+            .arg(mode)
+            .status()?;
+        if !status.success() {
+            return Err(Error::other("desktop mode switch failed"));
+        }
+        return Ok(());
+    }
     let start = Instant::now();
     let _lock = cow::lock()?;
     match words.as_slice() {

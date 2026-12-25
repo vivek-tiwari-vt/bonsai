@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+export function guest(options = {}) {
+  const client = new Client({ name: "bonsai-verifier", version: "1" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [fileURLToPath(new URL("../../tools/mcp-vm.mjs", import.meta.url))],
+    env: { ...Object.fromEntries(["PATH", "QEMU", "ACCEL", "KERNEL", "QEMU_ARCH"]
+      .filter(key => process.env[key]).map(key => [key, process.env[key]])), ...options },
+  });
+  async function call(name, args = {}) {
+    const result = await client.callTool({ name, arguments: args });
+    assert.equal(result.isError, false, name + " " + JSON.stringify(result.content));
+    return result.structuredContent;
+  }
+  return { client, transport, call };
+}

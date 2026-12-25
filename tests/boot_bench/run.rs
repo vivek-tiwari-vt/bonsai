@@ -64,6 +64,10 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
         }
         Ok(())
     };
+    until(b"AGENTOS_INIT_US=")?;
+    let to_init = start.elapsed();
+    until(b"AGENTOS_MCP_READY")?;
+    let mcp = start.elapsed();
     until(b"agentos# ")?;
     let boot = start.elapsed();
     thread::sleep(Duration::from_millis(200));
@@ -79,6 +83,35 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
         include_str!("probe.sh")
     )?;
     until(b"agentos# ")?;
+    let probes = [
+        (
+            "--compat",
+            include_str!("../compat/probe.sh"),
+            "AGENTOS_COMPAT_OK",
+        ),
+        (
+            "--models",
+            include_str!("../models/probe.sh"),
+            "AGENTOS_MODELS_OK",
+        ),
+        ("--mcp", include_str!("../mcp/probe.sh"), "AGENTOS_MCP_OK"),
+        (
+            "--security",
+            include_str!("../security_redteam/probe.sh"),
+            "AGENTOS_SECURITY_OK",
+        ),
+        (
+            "--desktop",
+            include_str!("../desktop/probe.sh"),
+            "AGENTOS_DESKTOP_OK",
+        ),
+    ];
+    for (flag, script, _) in probes {
+        if env::args().any(|arg| arg == flag) {
+            writeln!(input, "/bin/sh <<'END_CHECK'\n{script}\nEND_CHECK")?;
+            until(b"agentos# ")?;
+        }
+    }
     let branches = env::args().any(|arg| arg == "--branches");
     if branches {
         writeln!(
@@ -97,6 +130,11 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
         until(b"agentos# ")?;
     }
     let log = String::from_utf8(log)?;
+    for (flag, _, marker) in probes {
+        if env::args().any(|arg| arg == flag) && !log.contains(marker) {
+            return Err(format!("{flag} probe failed").into());
+        }
+    }
     if !log.contains("AGENTOS_PROBE_OK") {
         return Err("guest checks failed".into());
     }
@@ -133,8 +171,10 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
         .ok_or("invalid memory metrics")?
         * 1024;
     println!(
-        "shell_ready_ms={:.3} init_us={init} guest_used_bytes={used} host_rss_kib={rss_kib}",
-        boot.as_secs_f64() * 1000.0
+        "shell_ready_ms={:.3} mcp_ready_ms={:.3} launch_to_init_done_ms={:.3} init_us={init} guest_used_bytes={used} host_rss_kib={rss_kib}",
+        boot.as_secs_f64() * 1000.0,
+        mcp.as_secs_f64() * 1000.0,
+        to_init.as_secs_f64() * 1000.0
     );
     if env::args().any(|arg| arg == "--strict")
         && (boot > Duration::from_millis(100) || used > 30_000_000 || init >= 15_000)
@@ -144,9 +184,10 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
     Ok(())
 }
 
-fn main() -> Result<()> {
+fn boot() -> Result<()> {
     let start = Instant::now();
     let mut vm = Command::new("tests/boot_bench/qemu.sh")
+        .env("QEMU_ARCH", env::consts::ARCH)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
@@ -154,4 +195,24 @@ fn main() -> Result<()> {
     let _ = vm.kill();
     vm.wait()?;
     result
+}
+
+fn main() -> Result<()> {
+    let runs = env::var("BOOT_RUNS")
+        .unwrap_or_else(|_| "1".into())
+        .parse::<u32>()?;
+    if runs == 0 {
+        return Err("BOOT_RUNS must be positive".into());
+    }
+    let mut failed = 0;
+    for n in 1..=runs {
+        if let Err(e) = boot() {
+            eprintln!("boot {n}/{runs} failed: {e}");
+            failed += 1;
+        }
+    }
+    if failed > 0 {
+        return Err(format!("{failed}/{runs} boots failed").into());
+    }
+    Ok(())
 }

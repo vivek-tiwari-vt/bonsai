@@ -1,0 +1,370 @@
+//! Bounded session registry. Only agentd may start workloads.
+use crate::{Result, number, optional, required};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{Error, Read};
+use std::os::unix::fs::MetadataExt;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const CAP: usize = 8192;
+type Output = Arc<Mutex<Vec<u8>>>;
+
+fn drain(mut pipe: impl Read + Send + 'static) -> (Output, thread::JoinHandle<()>) {
+    let output = Output::default();
+    let copy = output.clone();
+    let handle = thread::spawn(move || {
+        let mut data = [0; 4096];
+        while let Ok(n) = pipe.read(&mut data) {
+            if n == 0 {
+                break;
+            }
+            let mut out = copy.lock().unwrap();
+            out.extend_from_slice(&data[..n]);
+            let skip = out.len().saturating_sub(CAP);
+            out.drain(..skip);
+        }
+    });
+    (output, handle)
+}
+
+struct Job {
+    child: Child,
+    output: Output,
+    error: Output,
+    readers: Vec<thread::JoinHandle<()>>,
+    idle: Duration,
+    last: Instant,
+    status: Option<ExitStatus>,
+    frozen: bool,
+    freeze_error: Option<String>,
+}
+
+impl Job {
+    fn monitor(&mut self, now: Instant) {
+        if self.status.is_some() {
+            return;
+        }
+        // agentd owns both pipes until it exits. The reader completion flag
+        // avoids a waitpid syscall per active session on every monitor tick.
+        if self.readers.iter().all(thread::JoinHandle::is_finished) {
+            let _ = self.update();
+            return;
+        }
+        if self.frozen || now.saturating_duration_since(self.last) < self.idle {
+            return;
+        }
+        let group = vm_freezer::group(self.child.id());
+        match vm_freezer::set_frozen(&group, true) {
+            Ok(_) => {
+                self.frozen = true;
+                self.freeze_error = None;
+            }
+            Err(error) => self.freeze_error = Some(error.to_string()),
+        }
+    }
+
+    fn update(&mut self) -> Result<()> {
+        if self.status.is_none() {
+            self.status = self.child.try_wait()?;
+            if self.status.is_some() {
+                for reader in self.readers.drain(..) {
+                    let _ = reader.join();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn summary(&self, id: u64) -> Value {
+        let group = vm_freezer::group(self.child.id());
+        let live = self.status.is_none();
+        let mut fields = json!({
+            "id":id, "running":live,"exit_code":self.status.and_then(|s| s.code()),
+            "stdout":String::from_utf8_lossy(&self.output.lock().unwrap()),
+            "stderr":String::from_utf8_lossy(&self.error.lock().unwrap()),
+            "freeze_error":self.freeze_error
+        });
+        if live {
+            fields["cpu_us"] = json!(vm_freezer::cpu_us(&group).ok());
+            fields["memory_bytes"] = json!(
+                fs::read_to_string(group.join("memory.current"))
+                    .ok()
+                    .and_then(|v| v.trim().parse::<u64>().ok())
+            );
+            fields["frozen"] = json!(vm_freezer::frozen(&group).ok());
+            fields["cgroup"] = json!(fs::metadata(&group).ok().map(|m| m.ino()));
+        }
+        fields
+    }
+
+    fn start(args: &Value, idle: Duration) -> Result<Self> {
+        let mut cmd = Command::new("/sbin/agentd");
+        cmd.arg("run");
+        if let Some(id) = optional(args, "branch")? {
+            cmd.args(["--branch", id]);
+        }
+        if args["egress"] == true {
+            cmd.arg("--egress");
+        }
+        let program = required(args, "program")?;
+        if !program.starts_with('/') {
+            return Err(Error::other("program must be an absolute guest path"));
+        }
+        cmd.arg(program);
+        if let Some(argv) = args.get("args") {
+            for value in argv
+                .as_array()
+                .ok_or_else(|| Error::other("expected args array"))?
+            {
+                cmd.arg(
+                    value
+                        .as_str()
+                        .ok_or_else(|| Error::other("expected string argument"))?,
+                );
+            }
+        }
+        let child = cmd
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        Ok(Self::track(child, idle))
+    }
+
+    fn track(mut child: Child, idle: Duration) -> Self {
+        let (output, a) = drain(child.stdout.take().unwrap());
+        let (error, b) = drain(child.stderr.take().unwrap());
+        Self {
+            child,
+            output,
+            error,
+            readers: vec![a, b],
+            idle,
+            last: Instant::now(),
+            status: None,
+            frozen: false,
+            freeze_error: None,
+        }
+    }
+}
+
+pub struct Jobs {
+    jobs: BTreeMap<u64, Job>,
+    next: u64,
+    active_limit: usize,
+    retained_limit: usize,
+}
+
+pub type Registry = Arc<Mutex<Jobs>>;
+
+pub fn registry(setting: Option<&str>) -> Result<Registry> {
+    let mut limits = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: limits points to an initialized, writable rlimit structure.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limits) } != 0 {
+        return Err(Error::last_os_error());
+    }
+    registry_with_limit(setting, limits.rlim_cur)
+}
+
+fn registry_with_limit(setting: Option<&str>, descriptors: libc::rlim_t) -> Result<Registry> {
+    let active_limit = setting
+        .unwrap_or("8")
+        .parse::<usize>()
+        .ok()
+        .filter(|n| (1..=128).contains(n))
+        .ok_or_else(|| Error::other("BONSAI_MAX_JOBS must be between 1 and 128"))?;
+    // Two read pipes per job, plus the listener, eight clients, ephemeral
+    // spawn pipes and workspace/metrics reads. Don't raise inherited limits.
+    let needed = 2 * active_limit + 64;
+    if descriptors < needed as libc::rlim_t {
+        return Err(Error::other(format!(
+            "BONSAI_MAX_JOBS={active_limit} requires at least {needed} file descriptors"
+        )));
+    }
+    Ok(Arc::new(Mutex::new(Jobs {
+        jobs: BTreeMap::new(),
+        next: 0,
+        active_limit,
+        retained_limit: (active_limit * 4).min(128),
+    })))
+}
+
+#[test]
+#[ignore = "starts 128 local cat processes, requires 512 open descriptors"]
+fn full_registry_reaps_completed_jobs() {
+    use std::io::Write;
+    let registry = registry(Some("128")).unwrap();
+    for id in 1..=128 {
+        let child = Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut job = Job::track(child, Duration::from_secs(60));
+        writeln!(job.child.stdin.as_mut().unwrap(), "{id}").unwrap();
+        registry.lock().unwrap().jobs.insert(id, job);
+    }
+    assert_eq!(
+        tool(&registry, "sys.proc.spawn", &json!({}))
+            .unwrap_err()
+            .to_string(),
+        "too many active services"
+    );
+    let mut jobs = registry.lock().unwrap();
+    for job in jobs.jobs.values_mut() {
+        drop(job.child.stdin.take());
+    }
+    let start = Instant::now();
+    while jobs.jobs.values().any(|job| job.status.is_none()) {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        for job in jobs.jobs.values_mut() {
+            job.monitor(Instant::now());
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    for (id, job) in &jobs.jobs {
+        assert!(job.status.unwrap().success());
+        assert!(job.readers.is_empty());
+        assert_eq!(job.summary(*id)["stdout"], format!("{id}\n"));
+    }
+}
+
+#[test]
+fn job_limits_are_bounded() {
+    for (value, active, retained) in [
+        (None, 8, 32),
+        (Some("1"), 1, 4),
+        (Some("100"), 100, 128),
+        (Some("128"), 128, 128),
+    ] {
+        let registry = registry_with_limit(value, 320).unwrap();
+        let jobs = registry.lock().unwrap();
+        assert_eq!(jobs.active_limit, active);
+        assert_eq!(jobs.retained_limit, retained);
+    }
+    assert!(registry_with_limit(Some("128"), 319).is_err());
+    for invalid in ["", "0", "-1", "1.5", "129", "unlimited"] {
+        assert!(registry_with_limit(Some(invalid), 320).is_err());
+    }
+}
+
+pub fn start_monitor(jobs: &Registry) {
+    let tracker = jobs.clone();
+    thread::spawn(move || {
+        loop {
+            thread::sleep(Duration::from_millis(25));
+            let now = Instant::now();
+            for job in tracker.lock().unwrap().jobs.values_mut() {
+                job.monitor(now);
+            }
+        }
+    });
+}
+
+pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
+    if matches!(name, "sys.proc.spawn" | "sys.proc.run") {
+        let synchronous = name.ends_with(".run");
+        let mut jobs = registry.lock().unwrap();
+        if jobs.jobs.values().filter(|j| j.status.is_none()).count() >= jobs.active_limit {
+            return Err(Error::other("too many active services"));
+        }
+        if jobs.jobs.len() >= jobs.retained_limit {
+            if let Some(id) = jobs
+                .jobs
+                .iter()
+                .find(|(_, j)| j.status.is_some())
+                .map(|(id, _)| *id)
+            {
+                jobs.jobs.remove(&id);
+            }
+        }
+        let ms = number(args, "idle_ms", 500)?;
+        if !(50..=60_000).contains(&ms) {
+            return Err(Error::other("idle_ms must be between 50 and 60000"));
+        }
+        let job = Job::start(args, Duration::from_millis(ms))?;
+        jobs.next += 1;
+        let id = jobs.next;
+        let answer = (!synchronous).then(|| job.summary(id));
+        jobs.jobs.insert(id, job);
+        drop(jobs);
+        if let Some(answer) = answer {
+            return Ok(answer);
+        }
+        let start = Instant::now();
+        let mut delay = Duration::from_micros(200);
+        loop {
+            thread::sleep(delay);
+            delay = (delay * 2).min(Duration::from_millis(5));
+            let mut jobs = registry.lock().unwrap();
+            let job = jobs
+                .jobs
+                .get_mut(&id)
+                .ok_or_else(|| Error::other("expired job"))?;
+            job.update()?;
+            job.last = Instant::now();
+            if job.status.is_some() || start.elapsed() > Duration::from_secs(5) {
+                return Ok(job.summary(id));
+            }
+        }
+    }
+    let id = number(args, "id", 0)?;
+    let mut jobs = registry.lock().unwrap();
+    let job = jobs
+        .jobs
+        .get_mut(&id)
+        .ok_or_else(|| Error::other("unknown job"))?;
+    job.update()?;
+    let group = vm_freezer::group(job.child.id());
+    let mut elapsed = None;
+    if name != "sys.proc.inspect" {
+        if job.status.is_some() {
+            return Err(Error::other("job has exited"));
+        }
+        match name {
+            "sys.proc.wake" | "sys.proc.freeze" => {
+                let freeze = name.ends_with(".freeze");
+                elapsed = Some(vm_freezer::set_frozen(&group, freeze)?.as_micros());
+                job.frozen = freeze;
+                job.last = Instant::now();
+                job.freeze_error = None;
+            }
+            "sys.proc.stop" => {
+                fs::write(group.join("cgroup.kill"), "1")?;
+                // agentd still owns the workspace lease until it reaps its child.
+                let start = Instant::now();
+                drop(jobs);
+                loop {
+                    thread::sleep(Duration::from_millis(1));
+                    let mut jobs = registry.lock().unwrap();
+                    let job = jobs
+                        .jobs
+                        .get_mut(&id)
+                        .ok_or_else(|| Error::other("expired job"))?;
+                    job.update()?;
+                    if job.status.is_some() {
+                        return Ok(job.summary(id));
+                    }
+                    if start.elapsed() > Duration::from_secs(1) {
+                        return Err(Error::other("session termination pending"));
+                    }
+                }
+            }
+            _ => return Err(Error::other("unsupported process tool")),
+        }
+    }
+    let mut summary = job.summary(id);
+    if let Some(us) = elapsed {
+        summary["transition_us"] = json!(us);
+    }
+    Ok(summary)
+}

@@ -1,5 +1,9 @@
 set -eu
 test "$(cat /proc/1/comm)" = agentd
+test -S /run/agentos/mcp.sock
+test -s /run/agentos/recorder.pid
+agentctl mode set headless
+if [ ! -b /dev/vdb ] && agentctl mode set headful 2>/dev/null; then exit 1; fi
 grep -q ' / squashfs ro,' /proc/mounts
 grep -q ' /dev devtmpfs ' /proc/mounts
 grep -q ' /dev/pts devpts ' /proc/mounts

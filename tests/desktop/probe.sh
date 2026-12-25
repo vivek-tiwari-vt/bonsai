@@ -1,0 +1,86 @@
+set -eu
+test "$(cat /proc/1/comm)" = agentd
+test ! -S /run/agentos/ui.sock
+DESKTOP_BACKEND=virtual agentctl mode set headful || { cat /run/agentos/desktop.log; exit 1; }
+trap 'agentctl mode set headless' EXIT
+test -S /run/agentos/ui.sock
+sleep 1
+call_ui() {
+    reply=$({
+        echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"desktop-probe","version":"1"}}}'
+        echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+        printf '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sys.ui.%s","arguments":%s}}\n' "$1" "$2"
+    } | /bin/mcp-sysbus --stdio | tail -1)
+    case "$reply" in
+        *'"isError":false'*) ;;
+        *) echo "failed sys.ui.$1 $reply" >&2; cat /run/agentos/desktop.log >&2; exit 1 ;;
+    esac
+}
+call_ui get_tree '{}'
+echo "$reply" | grep -q '"layout":"dock"'
+call_ui act '{"node_id":"search","action":"set_text","value":"Term"}'
+call_ui act '{"node_id":"tiles","action":"click"}'
+call_ui get_tree '{}'
+echo "$reply" | grep -q '"layout":"tiles"'
+echo "$reply" | grep -q '"value":"Term"'
+echo "$reply" | grep -q '"label":"Terminal"'
+call_ui act '{"node_id":"search","action":"submit"}'
+echo "$reply" | grep -q '"task_request":{"id":"[0-9a-f]*","task":"Term"}'
+call_ui act '{"node_id":"result","action":"set_text","value":"Workspace ready"}'
+call_ui get_tree '{}'
+echo "$reply" | grep -q '"value":"Workspace ready"'
+used=$(awk '/MemTotal:/{total=$2}/MemAvailable:/{available=$2}END{print (total-available)*1024}' /proc/meminfo)
+echo "desktop_guest_used_bytes=$used"
+test "$used" -gt 0
+test "$used" -lt 450000000
+# The workstation extension runs Niri inside Weston when no hardware seat exists.
+if [ -x /desktop/usr/bin/niri ]; then
+    wait_focused() {
+        attempts=0
+        while :; do
+            call_ui get_tree '{}'
+            if echo "$reply" | grep -q "\"label\":\"$1\",\"node_id\":\"window-[0-9]*\",\"role\":\"Window\",\"selected\":true"; then
+                return 0
+            fi
+            attempts=$((attempts+1))
+            [ "$attempts" -lt 30 ] || { echo "$reply" >&2; exit 1; }
+            sleep 0.1
+        done
+    }
+    wait_focused Bonsai
+    shell=$(echo "$reply" | sed -n 's/.*"label":"Bonsai","node_id":"\(window-[0-9]*\)".*/\1/p')
+    test -n "$shell"
+    call_ui act '{"node_id":"app-0","action":"click"}'
+    wait_focused foot
+    call_ui act '{"node_id":"clear","action":"click"}'
+    call_ui act '{"node_id":"app-1","action":"click"}'
+    wait_focused '.*Mousepad'
+    call_ui act "{\"node_id\":\"$shell\",\"action\":\"click\"}"
+    wait_focused Bonsai
+    echo AGENTOS_WINDOWS_OK
+
+    cd /
+    checkpoint=$(agentctl checkpoint create window-test)
+    branch=$(agentctl branch spawn "$checkpoint" --count 1)
+    agentd run --branch "$branch" --desktop /bin/sh -ec '
+        test ! -e /run/user
+        test -z "${WAYLAND_DISPLAY:-}"
+    '
+    agentd run --branch "$branch" --desktop --wayland /bin/sh -ec '
+        test "$(id -u)" = 1000
+        test "$(ls -A /run/user)" = wayland-0
+        test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+        exec foot -T Branch /bin/sh -c "sleep 2"
+    ' &
+    app=$!
+    wait_focused Branch
+    wait "$app"
+    agentctl branch discard "$branch"
+    echo AGENTOS_APP_WINDOW_OK
+fi
+agentctl mode set headless
+trap - EXIT
+test ! -e /run/agentos/ui.sock
+test ! -d /sys/fs/cgroup/bonsai-desktop
+if grep -q ' /desktop ' /proc/mounts; then exit 1; fi
+echo AGENTOS_DESKTOP_OK

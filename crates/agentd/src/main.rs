@@ -1,4 +1,5 @@
 //! Agent OS guest init. The serial console is a trusted recovery shell.
+mod egress;
 mod session;
 use std::ffi::CStr;
 use std::io::{self, Error};
@@ -8,10 +9,20 @@ use std::time::Instant;
 use std::{fs, ptr};
 
 fn mount(target: &CStr, kind: &CStr, flags: libc::c_ulong, data: &CStr) -> io::Result<()> {
+    mount_source(kind, target, kind, flags, data)
+}
+
+fn mount_source(
+    source: &CStr,
+    target: &CStr,
+    kind: &CStr,
+    flags: libc::c_ulong,
+    data: &CStr,
+) -> io::Result<()> {
     // SAFETY: mount borrows the NUL-terminated strings for this call only.
     let result = unsafe {
         libc::mount(
-            kind.as_ptr(),
+            source.as_ptr(),
             target.as_ptr(),
             kind.as_ptr(),
             flags,
@@ -32,6 +43,7 @@ fn setup() -> io::Result<()> {
     // The kernel mounts devtmpfs before PID 1 to provide /dev/console.
     mount(c"/proc", c"proc", restricted, c"")?;
     mount(c"/sys", c"sysfs", restricted, c"")?;
+    mount(c"/sys/kernel/tracing", c"tracefs", restricted, c"")?;
     fs::create_dir_all("/dev/pts")?;
     mount(
         c"/dev/pts",
@@ -51,6 +63,33 @@ fn setup() -> io::Result<()> {
         libc::MS_NOSUID | libc::MS_NODEV,
         c"mode=1777",
     )?;
+    // The optional desktop disk changes the order of VirtIO block devices.
+    for (name, device) in [("vdb", c"/dev/vdb"), ("vdc", c"/dev/vdc")] {
+        let path = format!("/sys/block/{name}/serial");
+        if fs::exists(&path)? && fs::read_to_string(path)?.trim() == "bonsai-models" {
+            mount_source(
+                device,
+                c"/models",
+                c"squashfs",
+                restricted | libc::MS_RDONLY,
+                c"",
+            )?;
+            break;
+        }
+    }
+    // VirtIO controller numbers vary with the attached disks and NICs.
+    if let Ok(ports) = fs::read_dir("/sys/class/virtio-ports") {
+        for port in ports {
+            let port = port?;
+            let name = fs::read_to_string(port.path().join("name"))?;
+            let link = match name.trim() {
+                "bonsai.mcp" => "/dev/bonsai-mcp",
+                "bonsai.egress" => egress::PORT,
+                _ => continue,
+            };
+            std::os::unix::fs::symlink(port.file_name(), link)?;
+        }
+    }
     cow_branch::init()?;
     for link in ["lo", "eth0"] {
         let status = Command::new("/bin/ip")
@@ -63,7 +102,47 @@ fn setup() -> io::Result<()> {
     Ok(())
 }
 
+fn wait_ready(child: &mut process::Child, path: &str) -> io::Result<()> {
+    let start = Instant::now();
+    while !fs::exists(path)? {
+        if child.try_wait()?.is_some() || start.elapsed().as_secs() >= 5 {
+            return Err(Error::other(format!("service unavailable: {path}")));
+        }
+        std::thread::sleep(std::time::Duration::from_micros(250));
+    }
+    Ok(())
+}
+
 fn supervise() -> io::Result<()> {
+    let mut recorder = Command::new("/sbin/flight-recorder").env_clear().spawn()?;
+    wait_ready(&mut recorder, "/run/agentos/recorder.pid")?;
+    let mut bus_command = Command::new("/bin/mcp-sysbus");
+    bus_command.env_clear();
+    for option in fs::read_to_string("/proc/cmdline")?.split_ascii_whitespace() {
+        if let Some(limit) = option.strip_prefix("bonsai.max_jobs=") {
+            bus_command.env("BONSAI_MAX_JOBS", limit);
+        }
+    }
+    let mut bus = bus_command.spawn()?;
+    wait_ready(&mut bus, "/run/agentos/mcp.sock")?;
+    if fs::exists("/dev/bonsai-mcp")? {
+        let port = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/bonsai-mcp")?;
+        Command::new("/bin/mcp-sysbus")
+            .arg("--stdio")
+            .env_clear()
+            .stdin(port.try_clone()?)
+            .stdout(port)
+            .spawn()?;
+    }
+    if fs::exists(egress::PORT)? {
+        Command::new("/sbin/agentd")
+            .arg("egress")
+            .env_clear()
+            .spawn()?;
+    }
     loop {
         let mut command = Command::new("/bin/sh");
         // SAFETY: the child only calls setsid and the controlling-terminal ioctl before exec.
@@ -94,6 +173,10 @@ fn supervise() -> io::Result<()> {
                 if error.kind() != io::ErrorKind::Interrupted {
                     return Err(error);
                 }
+            } else if pid as u32 == recorder.id() {
+                return Err(Error::other("kernel recorder stopped"));
+            } else if pid as u32 == bus.id() {
+                return Err(Error::other("MCP bus stopped"));
             } else if pid as u32 == shell.id() {
                 break;
             }
@@ -109,6 +192,7 @@ fn main() -> io::Result<()> {
     {
         Some("run") => process::exit(session::run()?),
         Some("turn") => return session::turn(),
+        Some("egress") => return egress::serve(),
         Some(_) => return Err(Error::other("usage: agentd run PROGRAM [ARG ...]")),
         None => {}
     }

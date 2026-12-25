@@ -18,6 +18,11 @@ case "$1" in
         find "$root/image" -type f -perm /111 > "$root/files"
         test -s "$root/files"
         while read -r binary; do
+            if [ "$binary" = "$root/image/sbin/desktop-mode" ]; then
+                grep -qx '#!/bin/sh' "$binary"
+                sh -n "$binary"
+                continue
+            fi
             readelf -h -l -d "$binary" > "$root/elf"
             if grep -Eq 'INTERP|NEEDED' "$root/elf"; then
                 echo "Dynamic dependency in $binary" >&2

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/agentd", "crates/agentctl", "crates/cow-branch"]
+members = ["crates/agentd", "crates/agentctl", "crates/cow-branch", "crates/ebpf-flight-recorder", "crates/mcp-sysbus", "crates/vm-freezer"]
 resolver = "3"
 
 [profile.release]

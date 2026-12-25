@@ -1,0 +1,294 @@
+//! Root control plane. Newline-delimited JSON-RPC over a Unix socket or stdio relay.
+mod jobs;
+mod tools;
+use mcp_sysbus::workspace;
+use serde_json::{Value, json};
+use std::fs;
+use std::io::{self, BufRead, BufReader, Error, Read, Result, Write};
+use std::net::Shutdown;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+const SOCKET: &str = "/run/agentos/mcp.sock";
+const LIMIT: u64 = 65536;
+
+fn optional<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>> {
+    args.get(key)
+        .map(|v| {
+            v.as_str()
+                .ok_or_else(|| Error::other(format!("expected {key} string")))
+        })
+        .transpose()
+}
+fn required<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
+    optional(args, key)?.ok_or_else(|| Error::other(format!("missing {key}")))
+}
+fn number(args: &Value, key: &str, default: u64) -> Result<u64> {
+    args.get(key)
+        .map(|v| {
+            v.as_u64()
+                .ok_or_else(|| Error::other("expected positive integer"))
+        })
+        .unwrap_or(Ok(default))
+}
+
+fn frame(input: &mut impl BufRead) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    input.take(LIMIT + 1).read_until(b'\n', &mut bytes)?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(Error::other("frame exceeds 64 KiB"));
+    }
+    if !bytes.is_empty() && bytes.last() != Some(&b'\n') {
+        return Err(Error::other("incomplete frame"));
+    }
+    Ok(bytes)
+}
+
+fn error(id: &Value, code: i32, message: &str) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
+}
+
+fn valid(schema: &Value, args: &Value) -> bool {
+    let Some(fields) = args.as_object() else {
+        return false;
+    };
+    let desc = &schema["inputSchema"];
+    desc["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|k| fields.contains_key(k.as_str().unwrap()))
+        && fields.iter().all(|(key, value)| {
+            let kind = &desc["properties"][key];
+            if kind.is_null() {
+                return false;
+            }
+            match kind["type"].as_str() {
+                Some("string") => {
+                    value.as_str().is_some_and(|s| {
+                        kind["maxLength"]
+                            .as_u64()
+                            .is_none_or(|max| s.len() as u64 <= max)
+                    }) && kind["enum"]
+                        .as_array()
+                        .is_none_or(|allowed| allowed.contains(value))
+                }
+                Some("integer") => value.as_u64().is_some_and(|n| n > 0),
+                Some("boolean") => value.is_boolean(),
+                Some("array") => value
+                    .as_array()
+                    .is_some_and(|items| items.iter().all(Value::is_string)),
+                None => true,
+                _ => false,
+            }
+        })
+}
+
+fn respond(registry: &jobs::Registry, state: &mut u8, request: Value) -> Option<Value> {
+    let id = &request["id"];
+    let method = request["method"].as_str();
+    if request["jsonrpc"] != "2.0"
+        || method.is_none()
+        || (request.get("id").is_some() && !(id.is_string() || id.is_i64() || id.is_u64()))
+    {
+        return Some(error(&Value::Null, -32600, "Invalid Request"));
+    }
+    if request.get("id").is_none() {
+        if method == Some("notifications/initialized") && *state == 1 {
+            *state = 2;
+        }
+        return None;
+    }
+    let params = &request["params"];
+    let result = match method.unwrap() {
+        "ping" => json!({}),
+        "initialize" if *state == 0 => {
+            let version = params["protocolVersion"]
+                .as_str()
+                .filter(|v| {
+                    matches!(
+                        *v,
+                        "2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25"
+                    )
+                })
+                .unwrap_or("2025-11-25");
+            *state = 1;
+            json!({"protocolVersion":version,"capabilities":{"tools":{}},"serverInfo":{"name":"bonsai","version":env!("CARGO_PKG_VERSION")}})
+        }
+        _ if *state != 2 => return Some(error(id, -32002, "Initialize the MCP connection first")),
+        "tools/list" => json!({"tools":tools::list()}),
+        "tools/call" => {
+            let Some(name) = params["name"].as_str() else {
+                return Some(error(id, -32602, "Missing tool name"));
+            };
+            let Some(schema) = tools::list().into_iter().find(|t| t["name"] == name) else {
+                return Some(error(id, -32602, "Unknown tool"));
+            };
+            let empty = json!({});
+            let args = params.get("arguments").unwrap_or(&empty);
+            if !valid(&schema, args) {
+                return Some(error(id, -32602, "Invalid tool arguments"));
+            }
+            match tools::call(registry, name, args) {
+                Ok(data) => {
+                    json!({"content":[{"type":"text","text":data.to_string()}],"structuredContent":data,"isError":false})
+                }
+                Err(e) => json!({"content":[{"type":"text","text":e.to_string()}],"isError":true}),
+            }
+        }
+        _ => return Some(error(id, -32601, "Method not found")),
+    };
+    Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
+}
+
+fn connection(mut output: UnixStream, registry: jobs::Registry) -> Result<()> {
+    let timeout = Some(Duration::from_secs(120));
+    output.set_read_timeout(timeout)?;
+    output.set_write_timeout(timeout)?;
+    let mut input = BufReader::new(output.try_clone()?);
+    let mut state = 0;
+    loop {
+        let bytes = frame(&mut input)?;
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let result = match serde_json::from_slice(&bytes) {
+            Ok(req) => respond(&registry, &mut state, req),
+            Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
+        };
+        if let Some(msg) = result {
+            writeln!(output, "{msg}")?;
+        }
+    }
+}
+
+fn serve(path: &Path) -> Result<()> {
+    let jobs = jobs::registry(std::env::var("BONSAI_MAX_JOBS").ok().as_deref())?;
+    // Create the socket private from the first instant, before any client threads exist.
+    let mask = unsafe { libc::umask(0o077) };
+    let listener = UnixListener::bind(path);
+    // Restore before spawning agentd. It creates directories the session UID must traverse.
+    unsafe {
+        libc::umask(mask);
+    }
+    let listener = listener?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    jobs::start_monitor(&jobs);
+    println!("AGENTOS_MCP_READY");
+    for accepted in listener.incoming() {
+        let socket = accepted?;
+        if Arc::strong_count(&jobs) >= 10 {
+            continue;
+        }
+        let registry = jobs.clone();
+        thread::Builder::new().spawn(move || {
+            let _ = connection(socket, registry);
+        })?;
+    }
+    Ok(())
+}
+
+fn relay(path: &Path) -> Result<()> {
+    let mut socket = UnixStream::connect(path)?;
+    let mut writer = socket.try_clone()?;
+    thread::spawn(move || {
+        let _ = io::copy(&mut io::stdin().lock(), &mut writer);
+        let _ = writer.shutdown(Shutdown::Write);
+    });
+    io::copy(&mut socket, &mut io::stdout().lock())?;
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let words = args.iter().map(String::as_str).collect::<Vec<_>>();
+    match words.as_slice() {
+        [] => serve(Path::new(SOCKET)),
+        ["--stdio"] => relay(Path::new(SOCKET)),
+        ["--workspace", name, args] => {
+            println!(
+                "{}",
+                workspace::run(Path::new("/workspace"), name, &serde_json::from_str(args)?)?
+            );
+            Ok(())
+        }
+        _ => Err(Error::other("usage: mcp-sysbus [--stdio]")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capability_grants_and_desktop_modes_are_typed() {
+        let tools = tools::schemas(true);
+        let schema = |name: &str| tools.iter().find(|tool| tool["name"] == name).unwrap();
+        for method in ["sys.proc.run", "sys.proc.spawn"] {
+            let command = schema(method);
+            assert_eq!(
+                command["inputSchema"]["properties"]["egress"]["default"],
+                false
+            );
+            assert!(valid(command, &json!({"program":"/bin/id"})));
+            assert!(valid(command, &json!({"program":"/bin/id","egress":true})));
+            assert!(!valid(
+                command,
+                &json!({"program":"/bin/id","egress":"true"})
+            ));
+        }
+        let mode = schema("sys.mode.set");
+        assert!(valid(mode, &json!({"mode":"headful","backend":"virtual"})));
+        assert!(valid(mode, &json!({"mode":"headless"})));
+        assert!(!valid(mode, &json!({"mode":"headful","backend":"other"})));
+        assert!(!valid(mode, &json!({"mode":"shell"})));
+        let ui = schema("sys.ui.act");
+        assert!(valid(ui, &json!({"node_id":"search","action":"submit"})));
+        assert!(!valid(
+            ui,
+            &json!({"node_id":"search","action":"set_text","value":"é".repeat(2049)})
+        ));
+    }
+
+    #[test]
+    fn live_socket_protocol() {
+        let (server, mut client) = UnixStream::pair().unwrap();
+        let t = thread::spawn(move || connection(server, jobs::registry(None).unwrap()).unwrap());
+        for msg in [
+            json!({"id":1,"method":"tools/list"}),
+            json!({"id":2,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}),
+            json!({"method":"notifications/initialized"}),
+            json!({"id":3,"method":"tools/list"}),
+            json!({"id":4,"method":"tools/call","params":{"name":"sys.state.branch","arguments":{"snapshot":"test","count":-1}}}),
+            json!({"id":5,"method":"tools/call","params":{"name":"sys.proc.inspect","arguments":{"id":7}}}),
+            json!({"id":"ping","method":"ping"}),
+        ] {
+            let mut msg = msg;
+            msg["jsonrpc"] = json!("2.0");
+            writeln!(client, "{msg}").unwrap();
+        }
+        client.shutdown(Shutdown::Write).unwrap();
+        let answers: Vec<Value> = BufReader::new(client)
+            .lines()
+            .map(|line| serde_json::from_str(&line.unwrap()).unwrap())
+            .collect();
+        t.join().unwrap();
+        assert_eq!(answers.len(), 6);
+        assert_eq!(answers[0]["error"]["code"], -32002);
+        assert_eq!(answers[1]["result"]["protocolVersion"], "2025-06-18");
+        assert!(answers[2]["result"]["tools"].as_array().unwrap().len() >= 17);
+        assert_eq!(answers[3]["error"]["code"], -32602);
+        assert_eq!(answers[4]["result"]["isError"], true);
+        assert_eq!(answers[5]["id"], "ping");
+    }
+
+    #[test]
+    fn bounded_framing() {
+        assert!(frame(&mut vec![0; LIMIT as usize + 1].as_slice()).is_err());
+        assert!(frame(&mut &b"incomplete"[..]).is_err());
+    }
+}
