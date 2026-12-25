@@ -97,6 +97,10 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
     let mcp = start.elapsed();
     until(b"agentos# ")?;
     let boot = start.elapsed();
+    if env::var_os("BONSAI_BENCH_READY").is_some() {
+        // Let the caller time staging through readiness before the RSS delay.
+        println!("BONSAI_BENCH_READY");
+    }
     thread::sleep(Duration::from_millis(200));
     let rss_kib = host_rss(vm.id())?;
     writeln!(
@@ -236,13 +240,24 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
 // In particular, optional disks and channels still need its validation.
 fn fixed_qemu() -> Option<Command> {
     let qemu = env::var("QEMU").ok()?;
+    let kernel = env::var_os("KERNEL").unwrap_or_else(|| "build/kernel".into());
+    let kernel = kernel.to_str()?;
+    if kernel != "build/kernel"
+        && !kernel
+            .strip_prefix("build/qemu-small/install-")?
+            .strip_suffix("/kernel")?
+            .as_bytes()
+            .iter()
+            .all(u8::is_ascii_alphanumeric)
+    {
+        return None;
+    }
     if !cfg!(all(target_os = "macos", target_arch = "aarch64"))
         || !qemu.contains("/qemu-small/")
         || env::var("ACCEL").as_deref() != Ok("hvf")
         || [
             ("GUEST_RAM", "128M"),
             ("VCPUS", "1"),
-            ("KERNEL", "build/kernel"),
             ("MAX_JOBS", "8"),
             ("DESKTOP_IMAGE", ""),
             ("MODELS_IMAGE", ""),
@@ -263,11 +278,12 @@ fn fixed_qemu() -> Option<Command> {
         return None;
     }
     let mut command = Command::new(qemu);
-    command.env("BONSAI_FOREGROUND", "1").args(
-        include_str!("hvf.args")
-            .lines()
-            .map(|arg| arg.replace("@ROOT@", root)),
-    );
+    command
+        .env("BONSAI_FOREGROUND", "1")
+        .args(include_str!("hvf.args").lines().map(|arg| match arg {
+            "build/kernel" => kernel.to_owned(),
+            _ => arg.replace("@ROOT@", root),
+        }));
     Some(command)
 }
 

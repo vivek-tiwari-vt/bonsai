@@ -3,12 +3,16 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {benchmark} from "./benchmark.mjs";
-import {requireMitigations} from "./host.mjs";
+import {requireMitigations,checkGuest} from "./host.mjs";
 
 test("reject missing or vulnerable host CPU reports before launch",()=>{
   const ok={retbleed:"Not affected",spectre_v1:"Mitigation: usercopy barriers",
     spectre_v2:"Mitigation: Enhanced IBRS",spec_store_bypass:"Mitigation: prctl"};
   requireMitigations("x64",ok,true);
+  const evidence=Object.entries(ok).map(([name,value])=>"GUEST_CPU "+name+" "+value+"\r\n").join("");
+  checkGuest(evidence);
+  assert.throws(()=>checkGuest(evidence.replace("Not affected","Vulnerable")),/guest CPU/);
+  assert.throws(()=>checkGuest(""),/Missing CPU/);
   const {retbleed,...arm}=ok;
   requireMitigations("arm64",arm);
   assert.throws(()=>requireMitigations("x64",arm),/retbleed/);

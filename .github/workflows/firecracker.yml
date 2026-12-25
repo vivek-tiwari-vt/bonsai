@@ -63,32 +63,10 @@ jobs:
           key: ${{ steps.images.outputs.cache-primary-key }}
       - name: Cold boot, restore, isolation and rewind
         run: |
-          set -o pipefail
           docker run --rm --network none --device /dev/kvm --cap-drop ALL \
             --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /dev/kvm)" \
             -v "$PWD:/src:ro" -v "$PWD/results:/results" \
-            -e VM_FREEZER=/src/build/vm-freezer bonsai-kvm sh -ec '
-              test -r /dev/kvm && test -w /dev/kvm || exit 1
-              cat /proc/loadavg
-              df -T /tmp
-              rc=0
-              export FIRECRACKER="$(command -v firecracker)"
-              run_series() {
-                file=/results/$1.jsonl
-                shift
-                "$@" > "$file" || rc=1
-                node tests/benchmarks/report.mjs "$file" || rc=1
-                if grep -q "\"error\"" "$file"; then rc=1; fi
-              }
-              run_series boots node tests/firecracker/benchmark.mjs
-              export FRESH_INSTALL=1
-              run_series fresh node tests/firecracker/benchmark.mjs
-              run_series pressure sh tests/firecracker/pressure.sh
-              firecracker --version
-              sha256sum build/vmlinux build/rootfs.squashfs build/vm-freezer "$(command -v firecracker)"
-              FC_BOOT_PROFILE=1 tests/firecracker/run.sh || rc=1
-              exit "$rc"
-            ' | tee results/verification.txt
+            -e VM_FREEZER=/src/build/vm-freezer bonsai-kvm sh tests/firecracker/suite.sh --hosted
       - name: Retain raw timings including misses
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

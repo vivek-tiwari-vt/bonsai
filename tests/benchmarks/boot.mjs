@@ -1,6 +1,7 @@
 // Wrap the existing strict gate so every attempt, including errors, becomes a sample.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { setTimeout as wait } from "node:timers/promises";
@@ -13,25 +14,31 @@ assert(Number.isInteger(interval) && interval >= 0 && interval <= 2147483647);
 // New paths, same signed binary. This cannot simulate a new link or host restart.
 const install = process.env.FRESH_INSTALL;
 const fixed = process.env.BONSAI_HVF;
-assert([undefined,"1","guest"].includes(install));
+assert([undefined,"1","guest","images"].includes(install));
 if (install) assert(process.platform === "darwin" && (fixed || process.env.QEMU) && process.env.ACCEL === "hvf");
 for (let round = 1; round <= runs; round++) {
   if (round > 1 && interval) await wait(interval);
-  const env = {...process.env, BOOT_RUNS:"1"};
+  const env = {...process.env, BOOT_RUNS:"1", BONSAI_BENCH_READY:"1"};
   let dir;
   const stageStart = performance.now();
   if (install) {
     dir = mkdtempSync(fixed ? "build/install-" : "build/qemu-small/install-");
-    env.ROOTFS_IMAGE = dir+"/root.squashfs";
     try {
+      const sources = [];
+      function stage(key, path) {
+        const file = resolve(path);
+        assert(!sources.some(src=>basename(src)===basename(file)), "Duplicate install filename");
+        sources.push(file);
+        env[key] = dir+"/"+basename(file);
+      }
       if (install === "1") {
         const key = fixed ? "BONSAI_HVF" : "QEMU";
-        env[key] = dir+"/vmm";
-        execFileSync("/bin/cp",["-c",process.env[key],env[key]]);
-        env.KERNEL = dir+"/kernel";
-        execFileSync("/bin/cp",["-c",process.env.KERNEL || (fixed ? "build/ram-kernel" : "build/kernel"),env.KERNEL]);
+        stage(key,process.env[key]);
       }
-      execFileSync("/bin/cp",["-c",process.env.ROOTFS_IMAGE || "build/rootfs.squashfs",env.ROOTFS_IMAGE]);
+      if (install !== "guest") stage("KERNEL",process.env.KERNEL || (fixed ? "build/ram-kernel" : "build/kernel"));
+      stage("ROOTFS_IMAGE",process.env.ROOTFS_IMAGE || "build/rootfs.squashfs");
+      // One native invocation preserves the signed executable and its metadata.
+      execFileSync("/bin/cp",["-c",...sources,dir]);
     } catch (error) {
       rmSync(dir,{recursive:true,force:true});
       throw error;
@@ -48,9 +55,10 @@ for (let round = 1; round <= runs; round++) {
   proc.stderr.on("data", data => { diagnostic = (diagnostic + data).slice(-512); });
   const row = {kind:"strict", round, startedAt, stageMs};
   if (fixed) row.vmm = "fixed-hvf";
-  if (install) row.freshInstall = install === "1" ? true : "guest";
+  if (install) row.freshInstall = install === "1" ? true : install;
   if (interval) row.intervalMs = interval;
   for await (const line of createInterface({input:proc.stdout})) {
+    if (line === "BONSAI_BENCH_READY") row.endToEndMs = performance.now() - stageStart;
     if (!line.startsWith("shell_ready_ms=")) continue;
     const values = Object.fromEntries(line.split(" ").map(pair => pair.split("=")));
     row.shellMs = Number(values.shell_ready_ms);
@@ -68,7 +76,7 @@ for (let round = 1; round <= runs; round++) {
     row.vmmMainMs = Number(trace[1]);
     row.vmmInitMs = Number(trace[2]);
   }
-  row.ok = code === 0 && Number.isFinite(row.shellMs) && row.shellMs < 100 && row.mcpMs < 100;
+  row.ok = code === 0 && row.endToEndMs >= row.shellMs && row.shellMs < 100 && row.mcpMs < 100;
   if (!row.ok) {
     process.exitCode = 1;
     console.error("Boot",round,diagnostic.trim());

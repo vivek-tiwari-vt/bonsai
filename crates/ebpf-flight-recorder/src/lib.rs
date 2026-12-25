@@ -7,15 +7,16 @@ use aya::programs::{CgroupAttachMode, CgroupSockAddr};
 use aya::{Ebpf, programs::TracePoint};
 use event::Event;
 use serde_json::json;
+use std::borrow::Cow;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 
-fn text(bytes: &[u8]) -> String {
+fn text(bytes: &[u8]) -> Cow<'_, str> {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    String::from_utf8_lossy(&bytes[..end]).into_owned()
+    String::from_utf8_lossy(&bytes[..end])
 }
 
 fn destination(data: &[u8; 128]) -> String {
@@ -31,6 +32,73 @@ fn destination(data: &[u8; 128]) -> String {
         ),
         family => format!("family={family}"),
     }
+}
+
+fn encode(line: &mut Vec<u8>, e: &Event) -> io::Result<()> {
+    line.clear();
+    let (kind, target) = match e.kind {
+        1 => ("exec", text(&e.data)),
+        2 => ("open", text(&e.data)),
+        3 => ("unlink", text(&e.data)),
+        4 => ("connect", Cow::Owned(destination(&e.data))),
+        5 => ("fork", Cow::Owned(e.flags.to_string())),
+        _ => return Err(io::Error::other("unknown event type")),
+    };
+    // Preserve the sorted wire format without a per-event JSON map. Both
+    // agent-controlled strings still go through the JSON encoder.
+    write!(line, r#"{{"cgroup":{},"comm":"#, e.cgroup)?;
+    serde_json::to_writer(&mut *line, &text(&e.comm))?;
+    write!(
+        line,
+        r#","flags":{},"op":"{kind}","pid":{},"target":"#,
+        e.flags, e.pid
+    )?;
+    serde_json::to_writer(&mut *line, &target)?;
+    writeln!(line, r#","tid":{},"time_ns":{}}}"#, e.tid, e.time_ns)
+}
+
+#[test]
+fn reused_lines_match_json_for_all_trace_types() {
+    let mut line = Vec::new();
+    let mut e = Event {
+        time_ns: u64::MAX,
+        cgroup: 42,
+        pid: 9,
+        tid: 10,
+        kind: 0,
+        flags: u32::MAX,
+        comm: *b"sh\n\"\\\xff\0ignored!!",
+        data: [b'\t'; 128],
+    };
+    for (kind, op) in [
+        (1, "exec"),
+        (2, "open"),
+        (3, "unlink"),
+        (4, "connect"),
+        (5, "fork"),
+    ] {
+        e.kind = kind;
+        let target = match kind {
+            1 => "\t".repeat(128),
+            2 | 3 => {
+                e.data[..8].copy_from_slice(b"\"\n\\\xff\r\0zz");
+                "\"\n\\�\r".to_owned()
+            }
+            4 => {
+                e.data[..2].copy_from_slice(&(libc::AF_INET as u16).to_ne_bytes());
+                e.data[2..8].copy_from_slice(&[1, 187, 192, 0, 2, 1]);
+                "192.0.2.1:443".to_owned()
+            }
+            _ => e.flags.to_string(),
+        };
+        encode(&mut line, &e).unwrap();
+        let record = json!({"time_ns":e.time_ns,"cgroup":e.cgroup,"pid":e.pid,"tid":e.tid,
+            "comm":"sh\n\"\\�","op":op,"target":target,"flags":e.flags});
+        assert_eq!(line, format!("{record}\n").as_bytes());
+    }
+    e.kind = 6;
+    assert!(encode(&mut line, &e).is_err());
+    assert!(line.is_empty());
 }
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -92,6 +160,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     ];
     let mut finishing = false;
     let mut forwarded = 0u64;
+    let mut line = Vec::with_capacity(256);
     fs::write("/run/agentos/recorder.pid", std::process::id().to_string())?;
     loop {
         // An exact 1024-event batch needs one more nonblocking check for EOF.
@@ -128,27 +197,16 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             // SAFETY: the length is checked and every bit pattern is valid in the integer-only record.
             let e = unsafe { item.as_ptr().cast::<Event>().read_unaligned() };
-            let (kind, target) = match e.kind {
-                1 => ("exec", text(&e.data)),
-                2 => ("open", text(&e.data)),
-                3 => ("unlink", text(&e.data)),
-                4 => ("connect", destination(&e.data)),
-                5 => ("fork", e.flags.to_string()),
-                _ => return Err("unknown event type".into()),
-            };
-            let record = json!({"time_ns":e.time_ns,"cgroup":e.cgroup,"pid":e.pid,"tid":e.tid,
-                "comm":text(&e.comm),"op":kind,"target":target,"flags":e.flags});
-            // One append per record, including the delimiter.
-            let line = format!("{record}\n");
+            encode(&mut line, &e)?;
             // Agent-controlled event rates must not exhaust the supervisor's tmpfs.
             if bytes + line.len() as u64 > 2 * 1024 * 1024 {
                 fs::rename(LOG, "/run/agentos/flight.previous.jsonl")?;
                 log = open_log()?;
                 bytes = 0;
             }
-            log.write_all(line.as_bytes())?;
+            log.write_all(&line)?;
             if let Some(port) = &mut audit {
-                port.write_all(line.as_bytes())?;
+                port.write_all(&line)?;
                 forwarded += 1;
             }
             bytes += line.len() as u64;

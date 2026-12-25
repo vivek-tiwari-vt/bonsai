@@ -1,13 +1,15 @@
 // Validate the release samples before checking deadlines. Missing or mislabeled
 // attempts invalidate the comparison, even if the other samples look fast.
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import {existsSync,readFileSync} from "node:fs";
 import {join} from "node:path";
+import {requireMitigations} from "../firecracker/host.mjs";
 
 const directory = process.argv[2];
 assert(directory, "Usage: node tests/benchmarks/targets.mjs DIRECTORY [KVM_DIRECTORY]");
 const rows = (name, dir=directory) => readFileSync(join(dir,name+".jsonl"),"utf8")
   .trim().split("\n").map(line=>JSON.parse(line));
+const positive = n=>Number.isFinite(n) && n>0;
 function rounds(samples,count) {
   assert.equal(samples.length,count);
   assert(samples.every((r,i)=>r.round===i+1),"Missing, reordered or repeated attempt");
@@ -15,7 +17,7 @@ function rounds(samples,count) {
 }
 function median(samples,key) {
   const data = samples.map(r=>r[key]).sort((a,b)=>a-b);
-  assert(data.length && data.every(n=>Number.isFinite(n) && n>0), key);
+  assert(data.length && data.every(positive), key);
   return (data[Math.floor((data.length-1)/2)]+data[Math.floor(data.length/2)])/2;
 }
 function check(name,pass,value) {
@@ -25,24 +27,34 @@ function check(name,pass,value) {
 function boots(name,samples,fresh) {
   rounds(samples,100);
   assert(samples.every(r=>r.freshInstall===fresh),name);
-  const hits = samples.filter(r=>r.ok && r.shellMs<100 && r.mcpMs<100 && r.mcpMs>0 &&
+  const ready = r=>r.ok===true && positive(r.shellMs) && r.shellMs<100 && positive(r.mcpMs) &&
     r.shellMs>=r.mcpMs && (r.kind==="strict"
-      ? r.initMs<15 && r.usedBytes>0 && r.usedBytes<=30_000_000
-      : r.commandMs>=r.shellMs)).length;
+      ? positive(r.initMs) && r.initMs<15 && positive(r.usedBytes) && r.usedBytes<=30_000_000
+      : positive(r.commandMs) && r.commandMs>=r.shellMs);
+  const hits = samples.filter(ready).length;
   check(name+" <100ms",hits===100,hits+"/100");
+  if (samples[0].kind==="strict" && samples.some(r=>Object.hasOwn(r,"endToEndMs"))) {
+    assert(samples.every(r=>positive(r.endToEndMs)),name+" incomplete endToEndMs");
+    const total = samples.filter(r=>ready(r) && r.endToEndMs>=r.shellMs && r.endToEndMs<100).length;
+    check(name+" end to end <100ms",total===100,total+"/100");
+  }
 }
-for (const name of ["qemu","qloaded","installed","fresh","loaded","repeat","utility","root"]) {
+for (const [name,fresh,loaded] of [
+  ["qemu"],["qloaded",true,true],["installed"],["fresh",true],
+  ["loaded",true,true],["repeat",true,true],["utility",true,true],
+  ["root","guest",true],["images","images",true],
+]) {
+  if (name==="images" && !existsSync(join(directory,"images.jsonl"))) continue;
   const series = rows(name);
-  const loaded = ["qloaded","loaded","repeat","utility","root"].includes(name);
   if (loaded) {
     const pressure = series.pop();
-    assert(pressure.kind==="sustained" && pressure.count===128 && pressure.minCpuUs>0 &&
-      pressure.ok && pressure.runs===100 && pressure.cpus==="4" &&
+    assert(pressure.kind==="sustained" && pressure.count===128 && positive(pressure.minCpuUs) &&
+      pressure.ok===true && pressure.runs===100 && pressure.cpus==="4" &&
       pressure.qos===(name==="utility"?"utility":"default"),name);
   }
   const qemu = name==="qemu" || name==="qloaded";
   assert(series.every(r=>r.kind==="strict" && r.vmm===(qemu?undefined:"fixed-hvf")),name);
-  boots(name,series,name==="root"?"guest":loaded||name==="fresh"?true:undefined);
+  boots(name,series,fresh);
   if (name==="qemu") {
     const p50 = median(series,"shellMs");
     check("QEMU shell median <30ms",p50<30,p50.toFixed(3));
@@ -52,14 +64,40 @@ const base = rounds(rows("latency").filter(r=>r.kind==="rootfs"),30);
 check("base <2MiB",base.every(r=>r.imageBytes>0 && r.imageBytes<2**21),base[0].imageBytes);
 const command = median(rounds(rows("warm").filter(r=>r.kind==="warm" && r.name==="true"),100),"commandMs");
 check("isolated true median <0.5ms",command<0.5,command.toFixed(3));
+const scheduler = rows("scheduler");
+assert(scheduler.length===3 && scheduler.some(r=>r.kind==="reservations" && r.ok===true));
 for (const pause of [0,100]) {
-  const group = rows("scheduler").find(r=>r.kind==="bulk" && r.pauseMs===pause);
-  assert(group?.jobs===128 && group.rows.length===50 && group.rows.every(r=>r.changed===128));
-  // Use the scheduler's nearest-rank definition and cross-check the summary.
-  const p50 = group.rows.map(r=>r.roundtripMs).sort((a,b)=>a-b)[24];
-  assert.equal(p50,group.roundtripMs.p50);
-  assert(p50>0 && Number.isFinite(p50));
-  check("128 quotas median <5ms, pause "+pause+"ms",p50<5,p50.toFixed(3));
+  const group = scheduler.find(r=>r.kind==="bulk" && r.pauseMs===pause);
+  assert(group?.vcpus===4 && group.jobs===128 && group.passes===50 && group.full===50 &&
+    group.rows.length===50 && group.rows.every(r=>r.changed===128));
+  // Match the scheduler's nearest-rank summaries, but gate on every call.
+  for (const key of ["roundtripMs","guestUs"]) {
+    const times = group.rows.map(r=>r[key]).sort((a,b)=>a-b);
+    assert(times.every(positive),"Invalid scheduler "+key);
+    assert.deepEqual(group[key],{p50:times[24],p95:times[47],max:times[49]});
+  }
+  const hits = group.rows.filter(r=>r.roundtripMs<5).length;
+  assert.equal(group.under5ms,hits);
+  const {p50,max} = group.roundtripMs;
+  check("128 quotas <5ms, pause "+pause+"ms",hits===50 && group.guestUs.max<5000,
+    hits+"/50, median "+p50.toFixed(3)+"ms, max "+max.toFixed(3)+"ms");
+}
+for (const [name,kinds,levels] of [
+  ["stress",["shell","python","node","codex"],[8,16,32,64,96,128]],
+  ["capacity",["shell"],[512]],
+]) {
+  const batches = rows(name);
+  assert.equal(batches.length,kinds.length*levels.length*3,name);
+  for (const kind of kinds) for (const count of levels) {
+    rounds(batches.filter(r=>r.kind===kind && r.count===count),3);
+  }
+  const passed = batches.filter(r=>{
+    const end = r.kind==="codex"?r.stoppedMs:r.completedMs;
+    return r.ok===true && !r.error && r.cpus==="4" && r.ram==="2048M" &&
+      r.droppedEvents===0 && positive(r.readyMs) && positive(end) && end>=r.readyMs &&
+      (r.count<128 || r["job"+(r.count+1)+"Rejected"]===true);
+  }).length;
+  check(name+" batches",passed===batches.length,passed+"/"+batches.length);
 }
 for (const action of ["write","read"]) {
   const small = rounds(rows("reuse").filter(r=>r.name==="batch-"+action),256);
@@ -71,14 +109,23 @@ for (const action of ["write","read"]) {
   }
 }
 if (process.argv[3]) {
+  const path = join(process.argv[3],"host.json");
+  if (existsSync(path)) {
+    const {arch,mode,states} = JSON.parse(readFileSync(path,"utf8"));
+    assert(["x64","arm64"].includes(arch) && ["hardware-kvm","no-virtualization-detected"].includes(mode));
+    requireMitigations(arch,states,mode==="no-virtualization-detected");
+    console.log("PASS KVM host CPU mitigations",arch,mode);
+  } else {
+    console.log("UNVERIFIED KVM host CPU mitigations (no host.json)");
+  }
   for (const name of ["boots","fresh","pressure"]) {
     const series = rows(name,process.argv[3]);
     if (name==="pressure") {
       const load = series.pop();
-      assert(load.kind==="firecracker-pressure" && load.ok && load.count===128 && load.minCpuMs>0);
+      assert(load.kind==="firecracker-pressure" && load.ok===true && load.count===128 && positive(load.minCpuMs));
     }
     assert.equal(series.length,120);
     boots("KVM "+name,series.filter(r=>r.kind==="firecracker-cold"),name==="boots"?undefined:true);
-    assert(rounds(series.filter(r=>r.kind==="firecracker-restore"),20).every(r=>r.ok && r.commandMs>0));
+    assert(rounds(series.filter(r=>r.kind==="firecracker-restore"),20).every(r=>r.ok===true && positive(r.commandMs)));
   }
 }

@@ -24,6 +24,10 @@ fi
 if ! grep -Fq 'BONSAI_VMM_MAIN' "qemu-$version/system/main.c"; then
     patch -d "qemu-$version" -p1 < ../tools/hvf-qos.patch
 fi
+if ! grep -Fq 'Bonsai: accept four 4 KiB buffers' "qemu-$version/chardev/char-socket.c"; then
+    patch -d "qemu-$version" -p1 < ../tools/hvf-serial.patch
+fi
+grep -Fq 'virtqueue_get_avail_bytes(vq, &bytes, NULL, 16384, 0);' "qemu-$version/hw/char/virtio-serial-bus.c"
 uv venv --allow-existing --python 3.13 qemu-tools
 uv pip install --python qemu-tools/bin/python ninja==1.13.2 meson==1.13.1
 export PATH="$PWD/qemu-tools/bin:$PATH"
@@ -47,6 +51,7 @@ target=qemu-system-aarch64
 ninja -j"${JOBS:-5}" "$target-unsigned"
 strip -o "$target.part" "$target-unsigned"
 codesign --entitlements "../qemu-$version/accel/hvf/entitlements.plist" --force -s - "$target.part"
+codesign --verify --strict "$target.part"
 # Preserve the installed executable across identical builds. A new inode alone
 # can cost more than the entire guest boot on first launch under macOS.
 if test -f "$target" && test -x "$target" && ! test -L "$target" && cmp -s "$target.part" "$target"; then

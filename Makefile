@@ -95,6 +95,13 @@ benchmark-firecracker: all
 	VM_FREEZER=build/host-target/release/vm-freezer BOOT_RUNS=$(or $(BOOT_RUNS),100) RESTORE_RUNS=$(or $(RESTORE_RUNS),20) node tests/firecracker/benchmark.mjs > build/firecracker.jsonl || { if test -s build/firecracker.jsonl; then node tests/benchmarks/report.mjs build/firecracker.jsonl; fi; exit 1; }
 	node tests/benchmarks/report.mjs build/firecracker.jsonl
 
+.PHONY: benchmark-firecracker-dedicated
+benchmark-firecracker-dedicated:
+	node tests/firecracker/host.mjs --dedicated
+	$(MAKE) all
+	$(HOST_CARGO) build --locked --release -p vm-freezer
+	sh tests/firecracker/suite.sh --dedicated
+
 verify-cache: kernel developer-image tests/external_mcp/node_modules/.package-lock.json
 	ENGINE=$(ENGINE) ACCEL=$(ACCEL) node tests/external_mcp/cache.mjs
 

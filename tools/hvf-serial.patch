@@ -1,0 +1,21 @@
+--- a/chardev/char-socket.c
++++ b/chardev/char-socket.c
+@@ -492 +492,3 @@
+-    QEMU_UNINITIALIZED uint8_t buf[CHR_READ_BUF_LEN];
++    QEMU_UNINITIALIZED uint8_t small[CHR_READ_BUF_LEN];
++    g_autofree uint8_t *large = NULL;
++    uint8_t *buf = small;
+@@ -499,3 +501,5 @@
+-    len = sizeof(buf);
+-    if (len > s->max_size) {
+-        len = s->max_size;
++    /* Bonsai: accept four 4 KiB buffers when the guest has room. */
++    len = MIN(s->max_size, 16384);
++    if (len > sizeof(small)) {
++        large = g_malloc(len);
++        buf = large;
+--- a/hw/char/virtio-serial-bus.c
++++ b/hw/char/virtio-serial-bus.c
+@@ -384 +384 @@
+-    virtqueue_get_avail_bytes(vq, &bytes, NULL, 4096, 0);
++    virtqueue_get_avail_bytes(vq, &bytes, NULL, 16384, 0);

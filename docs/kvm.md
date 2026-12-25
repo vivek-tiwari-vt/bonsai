@@ -8,7 +8,13 @@ On x86_64, use Firecracker with ACPI support. The guest discovers VirtIO MMIO de
 
 Both microVM kernels compile the trace event formatter for speed while retaining tracing. The x86_64 base kernel also uses `-O2` for the [call-depth tracking](https://github.com/torvalds/linux/blob/v6.12/arch/x86/kernel/callthunks.c), instruction decoding and patching objects used during startup. The rest of the kernel retains the size-optimized defaults. The builder [strips unneeded link symbols](https://sourceware.org/binutils/docs/binutils/objcopy.html) from the Firecracker copy, checks the entry point and load and note segment headers, and keeps the original ELF in the build cache for debugging. This reduces the file to distribute. Firecracker already skips non-loaded symbol tables when populating guest RAM.
 
-From the repository root, run the benchmark directly to avoid any extra image builds or VMM invocations.
+## Dedicated machine
+
+Run `make benchmark-firecracker-dedicated` on the host. This requires `systemd-detect-virt`, `lscpu`, `free`, `taskset`, `getconf` and at least two allowed logical CPUs. The target checks the host before building and again before benchmarking. Missing KVM, virtualization signals, and unsafe or unknown CPU mitigation reports block a dedicated run. Verify exclusive tenancy independently.
+
+Each run prints its private output directory under `build/kvm-dedicated-*`. Keep `host.json`, `boots.jsonl`, `fresh.jsonl`, `pressure.jsonl` and `verification.txt` together. The suite runs 100 cold boots and 20 restores in each series, then checks guest mitigations on x86_64, clone isolation and rewind. A deadline miss fails the target after collecting all series. Guest errors or incomplete series stop it early. The hosted workflow uses the same suite with its own host checks.
+
+To run just the installed benchmark with previously built images, use the individual commands below.
 
 ```sh
 CARGO_TARGET_DIR=build/host-target cargo build --locked --release -p vm-freezer

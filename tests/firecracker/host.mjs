@@ -4,7 +4,7 @@ import {readdirSync,readFileSync,statSync} from "node:fs";
 import {release} from "node:os";
 import {fileURLToPath} from "node:url";
 
-export function requireMitigations(cpu, states, dedicated=false) {
+export function requireMitigations(cpu, states, dedicated=false, layer="host") {
   const required = ["spectre_v1","spectre_v2","spec_store_bypass"];
   if (cpu==="x64") required.push("retbleed");
   for (const name of required) {
@@ -12,11 +12,16 @@ export function requireMitigations(cpu, states, dedicated=false) {
   }
   for (const [name,value] of Object.entries(states)) {
     // A mitigation can still report an exposed SMT sibling in the suffix.
-    if (!/^(Not affected$|Mitigation: \S)/.test(value) || /vulnerable/i.test(value) ||
+    if (typeof value!=="string" || !/^(Not affected$|Mitigation: \S)/.test(value) || /vulnerable/i.test(value) ||
         (dedicated && /unknown/i.test(value))) {
-      throw Error("Unsafe or indeterminate host CPU state for "+name+" ("+value+")");
+      throw Error("Unsafe or indeterminate "+layer+" CPU state for "+name+" ("+value+")");
     }
   }
+}
+
+export function checkGuest(log) {
+  const states=Object.fromEntries(Array.from(log.matchAll(/^GUEST_CPU (\w+) (.+)$/gm),m=>[m[1],m[2]]));
+  requireMitigations("x64",states,false,"guest");
 }
 
 export function checkHost(dedicated=false) {
@@ -41,8 +46,10 @@ export function checkHost(dedicated=false) {
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {
   const args=process.argv.slice(2);
-  if (args.length && (args.length!==1 || args[0]!=="--dedicated")) {
+  if (args.length===2 && args[0]==="--guest-log") {
+    checkGuest(readFileSync(args[1],"utf8"));
+    console.log("BONSAI_GUEST_CPU_OK");
+  } else if (args.length && (args.length!==1 || args[0]!=="--dedicated")) {
     throw Error("Usage: node tests/firecracker/host.mjs [--dedicated]");
-  }
-  console.log(JSON.stringify(checkHost(args.length===1)));
+  } else console.log(JSON.stringify(checkHost(args.length===1)));
 }

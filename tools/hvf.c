@@ -235,26 +235,29 @@ static void marker(const char *s) {
     }
 }
 
-struct images {
+struct kernel_image {
     uint8_t *mem;
-    const char *kernel, *rootfs;
+    const char *path;
 };
 
-static void *load_images(void *opaque) {
-    const struct images *images = opaque;
-    uint8_t *mem = images->mem;
+static void *load_kernel(void *opaque) {
+    const struct kernel_image *kernel = opaque;
+    uint8_t *mem = kernel->mem;
     // An uncompressed arm64 Image starts at RAM and may reserve additional BSS.
-    size_t length = load(images->kernel, mem, DTB - RAM);
+    size_t length = load(kernel->path, mem, DTB - RAM);
     if (length < 64 || memcmp(mem + 56, "ARM\x64", 4) || little64(mem + 8) ||
         little64(mem + 16) < length || little64(mem + 16) > DTB - RAM)
         errx(1, "invalid kernel");
+    return NULL;
+}
+
+static void load_root(uint8_t *mem, const char *path) {
     uint8_t *root = mem + (ROOT - RAM);
-    size_t bytes = load(images->rootfs, root, 4 << 20); // kernel/ram.config
+    size_t bytes = load(path, root, 4 << 20); // kernel/ram.config
     if (bytes < 96 || memcmp(root, "hsqs", 4) || little64(root + 40) < 96 ||
         little64(root + 40) > bytes)
         errx(1, "invalid root");
     tree(mem + (DTB - RAM), bytes);
-    return NULL;
 }
 
 int main(int argc, char **argv) {
@@ -264,15 +267,18 @@ int main(int argc, char **argv) {
     uint8_t *mem = mmap(NULL, SIZE, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
     if (mem == MAP_FAILED) err(1, "mmap");
     // Overlap cold file reads with HVF setup. Unvalidated RAM stays unmapped.
-    struct images images = {mem, argv[1], argv[2]};
+    struct kernel_image kernel = {mem, argv[1]};
     pthread_t loader;
-    CHECK(pthread_create(&loader, NULL, load_images, &images));
+    CHECK(pthread_create(&loader, NULL, load_kernel, &kernel));
     CHECK(hv_vm_create(NULL));
     hv_gic_config_t gic = hv_gic_config_create();
     CHECK(hv_gic_config_set_distributor_base(gic, GIC));
     CHECK(hv_gic_config_set_redistributor_base(gic, REDIST));
     CHECK(hv_gic_create(gic));
     os_release(gic);
+    // DTB and root lie beyond the kernel's hard limit. Fill them while
+    // the other thread reads the kernel, then validate both before mapping.
+    load_root(mem, argv[2]);
     CHECK(pthread_join(loader, NULL));
     CHECK(hv_vm_map(mem, RAM, SIZE, HV_MEMORY_READ | HV_MEMORY_WRITE | HV_MEMORY_EXEC));
     hv_vcpu_t cpu;
