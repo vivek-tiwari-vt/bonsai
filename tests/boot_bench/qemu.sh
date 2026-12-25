@@ -115,4 +115,4 @@ exec "${QEMU:-$emulator}" -machine "$machine" -accel "$accel" -cpu "$cpu" -m "${
     -no-user-config -nodefaults -no-reboot -display none -serial "$serial" -nic none \
     -kernel "${KERNEL:-build/kernel}" -device "virtio-net-$bus" \
     "$@" \
-    -append "console=$console root=/dev/vda rootfstype=squashfs ro init=/sbin/agentd quiet panic=1 bonsai.console=$mode bonsai.max_jobs=${MAX_JOBS:-8} $storage"
+    -append "console=$console root=/dev/vda rootfstype=squashfs ro init=/sbin/agentd quiet panic=1 pty.legacy_count=0 bonsai.console=$mode bonsai.max_jobs=${MAX_JOBS:-8} $storage"

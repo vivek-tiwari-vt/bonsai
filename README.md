@@ -4,14 +4,18 @@ Bonsai runs agent commands in disposable Linux workspaces. A static Rust init bo
 
 **Experimental software. Use a disposable VM with trusted operators.** Both the serial console and the MCP bridge grant operator control. The guest NIC is disconnected. No host directory is mounted in the guest. Workspaces and checkpoints vanish at power-off unless you attach a private workspace disk. Use a separate VM for each trust domain. The developer tools, model data, desktop and test harness are optional.
 
-[Benchmarks and methodology](docs/benchmarks/v3/README.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
+[Benchmarks and methodology](docs/benchmarks/v4/README.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
 
 ## Work with multiple agents
 
+- [Rewind a task](docs/timeline.md) on Firecracker, including live process memory and a volatile workspace.
+- [Run related tests first, save a task across reboots or try alternatives in parallel](docs/workflows.md). Promotion requires a trusted choice. All tests still run.
+- [Freeze runaway jobs](crates/mcp-sysbus/README.md#stop-runaway-jobs) on elapsed time, output volume or repeated lines.
+- [Preview outbound requests](docs/permissions.md) before granting one use of an exact HTTPS destination.
 - [Find context](docs/context.md) by filename or literal text, read large files in pages, move 64 small files per request and hand off a summary of changed paths.
 - [Select a fix](docs/scheduling.md) against host-owned tests. Use `requireRegression:true` to confirm an original failure twice before evaluating proposals. A workload's recent memory peaks can guide admission.
 - [Share dependencies](docs/dependency-cache.md) from a digest-checked read-only disk. Scan imported skills offline before packaging.
-- [Share a local model](docs/inference.md) through an optional host controller. Guest agents remain disconnected.
+- [Share a local model](docs/inference.md) and optionally reuse identical replies and context within one trusted controller. Guest agents remain disconnected.
 - [See the desktop](docs/bonsai-desktop.png). Run `make ACCEL=hvf desktop-preview` to reproduce the screenshot of a disposable virtual display. Headless is the default.
 
 Every isolated job inherits a syscall filter and closes extra descriptors on exec. PID 1 restricts kernel log and address access, unprivileged BPF and unsafe link operations before starting services. The trusted operator console, broker, editor and model controller have different privileges from jobs. Keep secrets off shared disks and review any output before using it.
@@ -82,6 +86,8 @@ Start with `sys.state.checkpoint` and `sys.state.branch`. Use `sys.proc.spawn` w
 
 For managed jobs, inspect `sys.proc.memory` before scheduling. By default each job reserves 8 MiB with a 64 MiB cap. An explicit `memory_limit_bytes` reserves the full cap unless you set a smaller `memory_request_bytes`. Frozen jobs retain reservations. Admission accounts for available RAM, remaining reservations and system headroom. A smaller request allows overcommit.
 
+On a shared Mac, set `BULK_QOS=utility` in a bulk MCP client's environment to run its VM at utility priority. To include its controller as well, use `taskpolicy -c utility node tools/mcp-vm.mjs`. Leave the interactive client at normal priority. To measure both together, run `BULK_QOS=utility WORKER_CPUS=4 WORKER_ROUNDS=12 sh tests/benchmarks/pressure.sh` with the developer image and benchmark built. See the [pressure results](docs/benchmarks/v4/README.md#booting-while-another-guest-works) before setting latency targets.
+
 The [integrated check](tests/external_mcp/workstation.mjs) submits a known coding task through the desktop, tests five branches, checks a simulated egress violation and destructive edits in branch three, then discards it. The winning receipt is rendered as a semantic UI node. A deterministic client handles this task. Connect your own trusted planner for general prompts. Try `sys.ui.get_tree` with `{"compact":true}` for a smaller result or `{"widgets":true}` to inspect a supported focused field. See the [paired token measurement](tests/desktop/calibration.md).
 
 ## Check a proposed change locally
@@ -117,7 +123,7 @@ The second invocation checks the ordered input paths and contents, root and kern
 | `make desktop-image` | Detached Niri, Iced and Wayland apps. Set `DESKTOP_IMAGE=build/desktop.squashfs GUEST_RAM=768M` |
 | `make workstation` | Adds a Linux 6.18.71 kernel with graphics, audio, input and NTSYNC. Select it with `KERNEL=build/workstation-kernel` |
 
-Launch a desktop session with the exported image settings and `make ACCEL=hvf shell`. At the guest console run `DESKTOP_BACKEND=virtual agentctl mode set headful`. Use `agentctl mode set headless` to detach. The default VM has a virtual display accessible by MCP. See [desktop operation](rootfs/desktop/README.md) and [branch-local app installation](rootfs/desktop/compat/README.md). The headless and desktop images stay separate. The virtual desktop test reported that GTK image decoding ran without Bubblewrap isolation. Limit it to trusted local content. Local model files are shared within a VM. Cross-VM DAX sharing and a bundled inference engine are outside this implementation.
+Launch a desktop session with the exported image settings and `make ACCEL=hvf shell`. At the guest console run `DESKTOP_BACKEND=virtual agentctl mode set headful`. Use `agentctl mode set headless` to detach. The default VM has a virtual display accessible by MCP. See [desktop operation](rootfs/desktop/README.md) and [branch-local app installation](rootfs/desktop/compat/README.md). The headless and desktop images stay separate. The desktop runs packaged Glycin image helpers with a [seccomp allowlist](rootfs/desktop/image-guard.c). GTK still reports that Bubblewrap is unavailable. This filter covers those helper processes only. Keep the desktop on trusted local content. Local model files are shared within a VM. Cross-VM DAX sharing and a bundled inference engine are outside this implementation.
 
 ## Trust and audit
 
@@ -148,6 +154,7 @@ Run the commands below with the selected host accelerator exported. `make verify
 | `make verify-claude` | Offline ARM64 Claude Code CLI check with the developer image |
 | `make verify-integrated` | Desktop request through branch promotion, including one simulated credential attack |
 | `make verify-persistence verify-scheduling verify-audit verify-review` | Abrupt restarts, memory admission, durable log and isolated file checks |
+| `make verify-breakers verify-workflows` | Budget trips, explicit wake, test ordering, task handoff and speculative promotion |
 | `make verify-context verify-select verify-inference` | File transfer, search, regression checks, selection and a local model server fixture |
 | `make verify-cache verify-skills` | Shared dependency mounts and an offline static scanner with pinned dependencies. Initial installation requires downloads |
 | `make verify-attachments` | Attach dependencies, model data, desktop, writable workspace and MCP together, then verify recovery |
@@ -158,7 +165,8 @@ Run the commands below with the selected host accelerator exported. `make verify
 | `make verify-firecracker-nested` | Firecracker branch and restore in emulated ARM64 KVM. Use `make verify-firecracker` on native ARM64 Linux KVM |
 | `make verify-codex stress-codex` | ARM64 standalone Codex CLI and offline app-server concurrency using the high-capacity image |
 | `make benchmark stress` | Same-kernel image comparisons, cold and warm command latency and multi-worker load |
-| `sh tests/benchmarks/pressure.sh` | Run the strict boot gate alongside a separate worker VM. Build the developer image and benchmark binary first. See the [overlap results](docs/benchmarks/v3/README.md#booting-while-another-guest-works) |
+| `BULK_QOS=utility node tests/benchmarks/sustained.mjs` | Run strict boots with 128 continuously busy shell jobs in a second guest. Omit `BULK_QOS` outside macOS |
+| `sh tests/benchmarks/pressure.sh` | Run the strict boot gate alongside a separate worker VM. Build the developer image and benchmark binary first. See the [overlap results](docs/benchmarks/v4/README.md#booting-while-another-guest-works) |
 
 Destructive probes are for disposable guests only. The verification tasks use synthetic credentials and local programs. See [current results and open work](AGENTS.md) before using any benchmark as a release gate. The [Firecracker client](crates/vm-freezer/README.md) is a separate host tool for a compatible Linux KVM environment.
 

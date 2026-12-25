@@ -40,6 +40,20 @@ pub fn install() -> io::Result<()> {
         libc::SYS_add_key,
         libc::SYS_request_key,
         libc::SYS_mount,
+        libc::SYS_fsopen,
+        libc::SYS_fsconfig,
+        libc::SYS_fsmount,
+        libc::SYS_fspick,
+        libc::SYS_open_tree,
+        libc::SYS_move_mount,
+        libc::SYS_mount_setattr,
+        libc::SYS_pidfd_getfd,
+        libc::SYS_kcmp,
+        libc::SYS_syslog,
+        libc::SYS_fanotify_init,
+        libc::SYS_io_uring_setup,
+        libc::SYS_io_uring_enter,
+        libc::SYS_io_uring_register,
         libc::SYS_umount2,
         libc::SYS_pivot_root,
         libc::SYS_open_by_handle_at,
@@ -56,7 +70,29 @@ pub fn install() -> io::Result<()> {
         filter.push(equals(syscall as u32, 0, 1));
         filter.push(ret(libc::SECCOMP_RET_ERRNO | libc::EPERM as u32));
     }
-    filter.push(ret(libc::SECCOMP_RET_ALLOW));
+    // clone3 passes an opaque pointer. Report it unavailable so libc uses
+    // clone, whose first argument on both supported ABIs contains the flags.
+    let namespaces = libc::CLONE_NEWNS
+        | libc::CLONE_NEWCGROUP
+        | libc::CLONE_NEWUTS
+        | libc::CLONE_NEWIPC
+        | libc::CLONE_NEWUSER
+        | libc::CLONE_NEWPID
+        | libc::CLONE_NEWNET;
+    filter.extend([
+        equals(libc::SYS_clone3 as u32, 0, 1),
+        ret(libc::SECCOMP_RET_ERRNO | libc::ENOSYS as u32),
+        equals(libc::SYS_clone as u32, 0, 3),
+        load(16),
+        instruction(
+            (libc::BPF_JMP | libc::BPF_JSET) as u16,
+            namespaces as u32,
+            0,
+            1,
+        ),
+        ret(libc::SECCOMP_RET_ERRNO | libc::EPERM as u32),
+        ret(libc::SECCOMP_RET_ALLOW),
+    ]);
     let prog = sock_fprog {
         len: filter.len() as u16,
         filter: filter.as_mut_ptr(),

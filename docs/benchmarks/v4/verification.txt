@@ -1,0 +1,187 @@
+Selected outputs. Full strict series and performance samples are in the adjacent JSONL files.
+
+Linux workspace and desktop tests, including the explicit process registry test
+test egress::tests::translates_only_a_bounded_single_get ... ok
+test storage::malformed_catalog_is_never_reinitialized ... ok
+test diff::tests::summary_omits_contents_checks_same_size_and_reports_cutoff ... ok
+test workspace::tests::atomic_json_patch_and_escape_rejection ... ok
+test workspace::context::tests::batch_and_live_context_stay_in_tree ... ok
+test workspace::tests::indexed_search_tracks_changes_and_rejects_invalid_sources ... ok
+test workspace::tests::package_paths_cannot_escape_the_selected_workspace ... ok
+test jobs::memory::tests::bounds_reservations_even_if_charged_memory_is_reclaimable ... ok
+test jobs::job_limits_are_bounded ... ok
+test jobs::breaker::repeated_output_spans_reads_and_resets ... ok
+test jobs::memory::tests::charges_only_unconsumed_reservations_and_keeps_headroom ... ok
+test jobs::memory::tests::forecasts_pad_peaks_and_preserve_explicit_limits ... ok
+test jobs::memory::tests::measures_guest_memory_in_bytes ... ok
+test tests::bounded_framing ... ok
+test tests::capability_grants_and_desktop_modes_are_typed ... ok
+test tests::published_socket_accepts_early_clients_and_rejects_replacement ... ok
+test tools::compact_keeps_task_after_input_changes ... ok
+test tests::live_socket_protocol ... ok
+test tests::observes_kernel_events_instead_of_requested_flag ... ok
+test tests::requires_pause_before_snapshot_and_reports_failure ... ok
+test branches_from_one_full_snapshot_or_reports_the_failed_stage ... ok
+test timeline_refuses_stale_and_unsafe_snapshots_before_resume ... ok
+test jobs::full_registry_reaps_completed_jobs ... ok
+test apps::tests::programs_receive_exact_targets ... ok
+test widget::rejects_stale_windows_and_invalid_text_before_dispatch ... ok
+test launcher_and_window_actions ... ok
+
+Core HVF verification, compact desktop and nested Firecracker
+build/rootfs.squashfs 2199552 bytes (limit 25000000)
+build/agentd 528704 bytes (limit 5000000)
+Static: /bin/agentctl
+Static: /bin/busybox
+Static: /bin/mcp-sysbus
+Static: /sbin/agentd
+Static: /sbin/flight-recorder
+agentos# AGENTOS_PROBE_OK
+shell_ready_ms=56.724 mcp_ready_ms=55.651 launch_to_init_done_ms=50.251 init_us=430 guest_used_bytes=13275136 host_rss_kib=57456
+agentos# AGENTOS_PROBE_OK
+rollback_with_sha256_us=4172
+AGENTOS_BRANCH_OK
+shell_ready_ms=44.012 mcp_ready_ms=42.614 launch_to_init_done_ms=37.746 init_us=385 guest_used_bytes=13271040 host_rss_kib=57488
+BONSAI_GRANT_OK
+agentos# AGENTOS_PROBE_OK
+deliberate_overflow_drops=1579
+AGENTOS_SECURITY_OK
+shell_ready_ms=59.616 mcp_ready_ms=58.370 launch_to_init_done_ms=53.558 init_us=404 guest_used_bytes=14766080 host_rss_kib=60464
+host_denials=12
+agentos# AGENTOS_PROBE_OK
+agentos# frozen_cpu_delta_us=0 wake_us=15
+AGENTOS_MCP_OK
+shell_ready_ms=41.631 mcp_ready_ms=40.663 launch_to_init_done_ms=35.825 init_us=420 guest_used_bytes=13496320 host_rss_kib=57616
+agentos# {"tools":27,"branches":5,"spawnMs":0.6098329999999805,"frozenCpuDeltaUs":0,"wakeUs":82}
+agentos# AGENTOS_PROBE_OK
+agentos# model_readers=50 mapped_kib=204800 proportional_kib=4050
+AGENTOS_MODELS_OK
+shell_ready_ms=58.038 mcp_ready_ms=56.504 launch_to_init_done_ms=50.162 init_us=753 guest_used_bytes=16384000 host_rss_kib=66288
+agentos# AGENTOS_PROBE_OK
+agentos# desktop_guest_used_bytes=131923968
+AGENTOS_GTK_EDITOR_OK
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=52.658 mcp_ready_ms=51.580 launch_to_init_done_ms=46.577 init_us=412 guest_used_bytes=17895424 host_rss_kib=71328
+agentos# AGENTOS_PROBE_OK
+BONSAI_IMAGE_GUARD_OK
+WARNING: Glycin running without sandbox. Bubblewrap (bwrap) doesn't work in the environment.
+WARNING: Glycin running without sandbox. Bubblewrap (bwrap) doesn't work in the environment.
+AGENTOS_COMPAT_OK
+shell_ready_ms=47.554 mcp_ready_ms=46.562 launch_to_init_done_ms=41.635 init_us=420 guest_used_bytes=17895424 host_rss_kib=71424
+agentos# {"idleBytes":134414336,"branchMs":1.0698339999999007,"allReadyMs":42.67079199999989,"overheadBytes":3350528,"discardMs":0.8454589999996642,"deniedBranch":3,"semanticTokens":258,"compactTokens":86,"semanticBytes":976,"receipt":"Total 42 credits"}
+{"tools":27,"branches":5,"spawnMs":0.6938749999999345,"frozenCpuDeltaUs":0,"wakeUs":1105}
+host_denials=1
+{"crashRestarts":3,"sdkSync":true,"checkpoint":true,"pendingBranch":true,"promotion":true,"whiteout":true,"rollback":true,"exclusive":true,"refusedCorruptDisk":true}
+agentos# {"reservation":62914560,"frozenAvailable":27148288,"deniedWhileFrozen":2,"reclaimed":true}
+{"samples":[{"size":12,"peak":14217216,"reserved":67108864},{"size":1,"peak":2723840,"reserved":17771520},{"size":3,"peak":4808704,"reserved":17771520},{"size":16,"peak":18280448,"reserved":17771520},{"size":1,"peak":2822144,"reserved":22850560},{"size":2,"peak":3805184,"reserved":22850560},{"size":1,"peak":2756608,"reserved":22850560},{"size":2,"peak":3813376,"reserved":22850560},{"size":1,"peak":2715648,"reserved":22850560},{"size":1,"peak":2805760,"reserved":22850560},{"size":1,"peak":2801664,"reserved":22850560},{"size":1,"peak":2756608,"reserved":22850560},{"size":1,"peak":2768896,"reserved":8388608}],"simultaneous":8,"reclaimed":true,"failureFallback":true}
+{"persisted":7,"verified":true}
+{"review":"ok","exitStatus":17,"isolated":true,"symlinkRejected":true,"handoff":true,"staleRejected":true,"artifactBytes":2097152}
+agentos# {"standardBytes":2196,"structuredBytes":1107}
+BONSAI_CONTEXT_OK
+agentos# {"winner":3,"elapsedMs":45.30362500000001,"isolatedChecks":true,"testEditsRejected":true,"rollback":true,"timeout":true,"noWinner":true,"regressionReproduced":true,"redundantEditSkipped":true,"baselineTimeout":true}
+BONSAI_INFERENCE_OK
+✔ cold and restore samples require console evidence (567.143625ms)
+agentos# {"fullTokens":258,"compactTokens":86,"editorReadback":true}
+{"width":1024,"height":640,"pngBytes":35096,"estimatedImageTokens":765,"fullTokens":285,"compactTokens":64,"estimatedFullSavingsPercent":62.75,"estimatedCompactSavingsPercent":91.63}
+{"width":1024,"height":640,"pngBytes":35096,"estimatedImageTokens":765,"fullTokens":285,"compactTokens":64,"estimatedFullSavingsPercent":62.75,"estimatedCompactSavingsPercent":91.63}
+agentos# AGENTOS_PROBE_OK
+agentos# desktop_guest_used_bytes=135823360
+AGENTOS_GTK_EDITOR_OK
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=90.668 mcp_ready_ms=89.334 launch_to_init_done_ms=84.398 init_us=2662 guest_used_bytes=18915328 host_rss_kib=87536
+KVM device present
+Linux (none) 7.3.11-0-virt #1-Alpine SMP PREEMPT_DYNAMIC 2026-12-23 12:38:31 aarch64 Linux
+Firecracker v1.18.0
+source FC_SOURCE_READY
+first FC_CLONE_READY
+second FC_CLONE_READY
+source FC_SOURCE_UNCHANGED
+first FC_CLONE_ISOLATED
+second FC_CLONE_ISOLATED
+restored FC_RESTORED_ORIGINAL
+live FC_WORKER_BLOCKED
+live FC_CAPTURE_before
+live FC_CAPTURE_after
+live FC_SOURCE_ADVANCED
+after FC_REWOUND_after
+before FC_REWOUND_before
+BONSAI_TIMELINE_OK
+BONSAI_FIRECRACKER_OK
+
+Additional workflow, broker and decoder checks
+test tests::invalid_policy_fails_at_startup ... ok
+test tests::expired_and_overbroad_grants_are_denied ... ok
+test tests::twelve_denials_over_one_serial_connection ... ok
+test tests::tls_injects_once_and_blocks_reflection_redirects_and_oversized_replies ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test preview_never_grants_authority_or_accepts_secrets ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+agentos# {"learned":[["alpha"],["beta"]],"priority":["second"],"fullSuite":2,"winner":"edit","fallbacks":4}
+agentos# {"resumed":true,"staleDenied":true,"tamperDenied":true,"timeout":true,"branchesRemaining":0,"jobsRemaining":0}
+BONSAI_GRANT_OK
+agentos# BONSAI_JOB_GUARD_OK
+BONSAI_HTTP_OK
+host_denials=3
+BONSAI_IMAGE_GUARD_OK
+AGENTOS_COMPAT_OK
+Isolated decoder tests under strace
+/tmp/ldr.log:118   openat(AT_FDCWD, "/etc/passwd", O_RDONLY|O_LARGEFILE) = -1 EPERM (Operation not permitted)
+/tmp/ldr.log:118   socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = -1 EPERM (Operation not permitted)
+/tmp/ldr.log:118   execve("/.bonsai-guard-check", [], ADDR /* 0 vars */) = -1 EPERM (Operation not permitted)
+/tmp/ldr.log:118   ioctl(10, FIONBIO, [1])           = 0
+/tmp/svg.log:136   openat(AT_FDCWD, "/etc/passwd", O_RDONLY|O_LARGEFILE) = -1 EPERM (Operation not permitted)
+/tmp/svg.log:136   socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = -1 EPERM (Operation not permitted)
+/tmp/svg.log:136   execve("/.bonsai-guard-check", [], ADDR /* 0 vars */) = -1 EPERM (Operation not permitted)
+/tmp/svg.log:136   ioctl(10, FIONBIO, [1])           = 0
+
+HTTP, CLI and OCI verification
+agentos# {"version":"codex-cli 0.130.0","uid":"1000","help":true,"execHelp":true}
+{"userAgent":"bonsai/0.130.0 (Linux Unknown; aarch64) unknown (bonsai; 1.0)","threads":0}
+agentos# {"version":"2.1.358 (Claude Code)","uid":1000,"offline":true}
+{"help":true,"projectConfig":true}
+agentos# BONSAI_HTTP_OK
+host_denials=3
+{"image":"docker.io/library/alpine:3.25.1","architecture":"arm64","diff":"sha256:9a47fce9f53680ba207d0536d94f1ed4c16d65db13dc6cea7af8daed9fd072b0","uid":1000,"promoted":true,"rolledBack":true}
+
+Dependency, skill, attachment and recovery tests
+agentos# {"round":1,"digest":"9acd9965c595c10667d76ccb1e8dae97518336aa2b7f389a4c320f97b6b87fb7","files":2,"bytes":57,"imageBytes":4096,"staticSkillCheck":false,"branches":8,"connectedMs":109.76141700000005,"testedMs":763.7834580000001,"tamperDenied":true,"symlinkDenied":true}
+agentos# {"round":2,"digest":"9acd9965c595c10667d76ccb1e8dae97518336aa2b7f389a4c320f97b6b87fb7","files":2,"bytes":57,"imageBytes":4096,"staticSkillCheck":false,"branches":8,"connectedMs":99.06579099999999,"testedMs":730.5760840000003,"tamperDenied":true,"symlinkDenied":true}
+agentos# BONSAI_DEPS_WITH_WORKSPACE_OK
+BONSAI_ALL_DISKS_OK
+{"crashRestarts":3,"sdkSync":true,"checkpoint":true,"pendingBranch":true,"promotion":true,"whiteout":true,"rollback":true,"exclusive":true,"refusedCorruptDisk":true}
+{"skill":{"digest":"beecc8b852210e3c72ac4c5c48f112ae031b1653322c42270802542790d6ddb0","files":1,"bytes":95,"imageBytes":4096,"staticSkillCheck":true},"hiddenDenied":true,"unsafeDenied":true}
+
+ARM64 Windows console applications on the workstation profile
+wine-11.21
+004c:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+002c:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+0054:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+0054:err:ole:start_rpcss Failed to open RpcSs service
+0044:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+0094:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+0094:err:winediag:process_attach failed to load libgnutls, no support for pfx import/export
+009c:err:winediag:nodrv_CreateWindow Application tried to create a window, but no driver could be loaded.
+002c:err:setupapi:SetupDiInstallDevice Failed to start service L"winebth" for device L"ROOT\\WINE\\winebth", error 1359.
+BonsaiWindows
+Written by Windows ARM64
+AGENTOS_WINE_OK
+shell_ready_ms=154.725 mcp_ready_ms=153.098 launch_to_init_done_ms=147.243 init_us=3021 guest_used_bytes=25161728 host_rss_kib=115376
+
+Software emulation smoke
+agentos# AGENTOS_PROBE_OK
+shell_ready_ms=2085.789 mcp_ready_ms=2029.991 launch_to_init_done_ms=1633.925 init_us=82301 guest_used_bytes=13373440 host_rss_kib=123580
+
+Development smoke with earlier VMM during compilation
+shell_ready_ms=127.141 mcp_ready_ms=120.711 launch_to_init_done_ms=110.917 init_us=761 guest_used_bytes=13275136 host_rss_kib=66736
+
+Workflow repeats in six new guests
+agentos# {"learned":[["alpha"],["beta"]],"priority":["second"],"fullSuite":2,"winner":"edit","fallbacks":4}
+agentos# {"resumed":true,"staleDenied":true,"tamperDenied":true,"timeout":true,"branchesRemaining":0,"jobsRemaining":0}
+agentos# {"learned":[["alpha"],["beta"]],"priority":["second"],"fullSuite":2,"winner":"edit","fallbacks":4}
+agentos# {"resumed":true,"staleDenied":true,"tamperDenied":true,"timeout":true,"branchesRemaining":0,"jobsRemaining":0}
+agentos# {"learned":[["alpha"],["beta"]],"priority":["second"],"fullSuite":2,"winner":"edit","fallbacks":4}
+agentos# {"resumed":true,"staleDenied":true,"tamperDenied":true,"timeout":true,"branchesRemaining":0,"jobsRemaining":0}

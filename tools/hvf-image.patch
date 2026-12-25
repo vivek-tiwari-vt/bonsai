@@ -1,0 +1,23 @@
+--- a/hw/arm/boot.c
++++ b/hw/arm/boot.c
+@@ -826 +826,14 @@
+-    size = load_image_gzipped_buffer(filename, max_bytes, &buffer);
++    /* Bonsai: map a raw Linux Image once. rom_add_blob_fixed_as copies it.
++     * Preserve the standard path for gzip, EFI zboot and unrecognized data. */
++    g_autoptr(GMappedFile) raw = g_mapped_file_new(filename, false, NULL);
++    const char *data = raw ? g_mapped_file_get_contents(raw) : NULL;
++    gsize length = raw ? g_mapped_file_get_length(raw) : 0;
++    bool mapped = length >= 64 && length <= max_bytes &&
++                  !memcmp(data + ARM64_MAGIC_OFFSET, "ARMd", 4) &&
++                  memcmp(data, "MZ", 2) && memcmp(data, "\x1f\x8b", 2);
++    if (mapped) {
++        buffer = (uint8_t *)data;
++        size = length;
++    } else {
++        size = load_image_gzipped_buffer(filename, max_bytes, &buffer);
++    }
+@@ -887 +900,3 @@
+-    g_free(buffer);
++    if (!mapped) {
++        g_free(buffer);
++    }

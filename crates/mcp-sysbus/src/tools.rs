@@ -85,6 +85,9 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
             tool,
             desc,
             json!({"program":s,"args":{"type":"array","items":s},"branch":s,"idle_ms":i,
+                   "wall_ms":{"type":"integer","minimum":25,"maximum":86400000,"description":"Freeze on elapsed time, including idle time"},
+                   "output_bytes":{"type":"integer","minimum":1,"description":"Freeze on combined stdout and stderr bytes"},
+                   "repeat_lines":{"type":"integer","minimum":2,"description":"Freeze on consecutive identical nonempty lines of at most 1024 bytes on either stream"},
                    "memory_request_bytes":{"type":"integer","minimum":1048576,"description":"Expected usage. Default 8 MiB or the explicit memory limit."},
                    "memory_profile":{"type":"string","maxLength":64,"description":"Opt into peak-based reservations for repeated jobs with this workload name. Explicit budgets override predictions."},
                    "memory_limit_bytes":{"type":"integer","minimum":1048576,"description":"Cgroup RAM limit. Default 64 MiB, bounded by the guest budget."},
@@ -111,11 +114,16 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
             "Inspect exit code, resource use and trailing 8 KiB of each output stream without waking",
         ),
         ("sys.proc.freeze", "Freeze a service"),
-        ("sys.proc.wake", "Resume a service and reset idle timer"),
         ("sys.proc.stop", "Terminate a service cgroup"),
     ] {
         add(tool, desc, json!({"id":i}), &["id"]);
     }
+    add(
+        "sys.proc.wake",
+        "Resume a service. A tripped breaker requires explicit acknowledgment to renew budgets.",
+        json!({"id":i,"acknowledge":{"type":"boolean","default":false}}),
+        &["id"],
+    );
     add(
         "sys.fs.read",
         "Read UTF-8 file up to 32 KiB, or pass byte offset 0 and follow next_offset for larger files. Start at a character boundary.",

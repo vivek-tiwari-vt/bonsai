@@ -77,9 +77,10 @@ fn valid(schema: &Value, args: &Value) -> bool {
                         .as_array()
                         .is_none_or(|allowed| allowed.contains(value))
                 }
-                Some("integer") => value
-                    .as_u64()
-                    .is_some_and(|n| n >= kind["minimum"].as_u64().unwrap_or(1)),
+                Some("integer") => value.as_u64().is_some_and(|n| {
+                    n >= kind["minimum"].as_u64().unwrap_or(1)
+                        && kind["maximum"].as_u64().is_none_or(|maximum| n <= maximum)
+                }),
                 Some("boolean") => value.is_boolean(),
                 Some("array") => value
                     .as_array()

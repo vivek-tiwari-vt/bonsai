@@ -1,6 +1,6 @@
 # Bonsai benchmark report at 8887acd
 
-These are historical measurements. See the [current benchmark report](v3/README.md) for boot, compression, concurrency and file transfer.
+These are historical measurements. See the [current benchmark report](v4/README.md) for boot, compression, concurrency and file transfer.
 
 **128 concurrent Codex app servers initialized in one VM.** Each answered local JSON-RPC requests in its own workspace and cgroup. This is the supported job ceiling tested on an Apple M2 with 8 GiB of physical RAM. The default is eight active jobs per guest. No model was loaded, no provider credentials were supplied, and no tokens were billed by the workload.
 

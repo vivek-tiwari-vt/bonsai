@@ -134,3 +134,26 @@ active workspace, verifies five simultaneous branch jobs, patches and
 indexes a JSON document, commits a branch, rolls back, and verifies that the CPU
 counter of a busy session stops changing while frozen. The reported wake time
 spans the cgroup write through observing the updated kernel state.
+
+## Stop runaway jobs
+
+Both `sys.proc.run` and `sys.proc.spawn` accept optional integer budgets.
+For example, launch a test with this argument object.
+
+```json
+{"program":"/bin/sh","args":["test.sh"],"wall_ms":30000,"output_bytes":1048576,"repeat_lines":100}
+```
+
+- `wall_ms` counts elapsed time, including idle and frozen time, from 25 to 86,400,000 ms.
+- `output_bytes` counts stdout and stderr together, starting at one byte.
+- `repeat_lines` counts consecutive, identical newline-terminated lines
+  on either stream independently. The minimum is two. Empty lines and lines
+  longer than 1,024 bytes break the sequence.
+
+A live job freezes when any threshold is reached. Check `breaker`, `frozen`
+and `freeze_error` in the response or via `sys.proc.inspect`. Stop the job
+or call `sys.proc.wake` with its `id` and `acknowledge:true` to renew all
+budgets. Ordinary idle freezes still accept a plain wake. Frozen jobs retain
+their memory and reservations. Checks run roughly every 25 ms. Output can
+overshoot and short-lived jobs may exit first. Keep kernel limits in place.
+Use `make ACCEL=hvf verify-breakers` to test all three cases.

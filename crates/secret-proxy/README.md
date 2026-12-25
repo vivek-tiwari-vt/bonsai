@@ -9,6 +9,11 @@ cargo build --locked --manifest-path crates/secret-proxy/Cargo.toml
 
 Run `secret-proxy SOCKET` with a new socket path in a private directory (mode 0700). Feed one JSON line from a trusted host credential provider on stdin. Use a dedicated broker and directory per VM. Remove the socket and directory after stopping the process. Keep the policy out of guest files, environment variables, command arguments, and logs.
 
+Every broker now permits a single matching request within five minutes.
+The first matching attempt consumes its grant even if the upstream fails.
+For an interactive decision use [permission preview and approval](../../docs/permissions.md).
+The static startup form below is for an already authorized host policy.
+
 The following policy is a synthetic example. Its reserved test hostname cannot serve a production API.
 
 ```json

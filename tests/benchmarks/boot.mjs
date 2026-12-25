@@ -11,13 +11,14 @@ assert(Number.isInteger(runs) && runs > 0);
 assert(Number.isInteger(interval) && interval >= 0 && interval <= 2147483647);
 for (let round = 1; round <= runs; round++) {
   if (round > 1 && interval) await wait(interval);
+  const startedAt = process.env.PRESSURE_TIMING ? Date.now() : undefined;
   const proc = spawn("build/bench", ["--strict"], {
     stdio: ["ignore", "pipe", "pipe"], env: {...process.env, BOOT_RUNS:"1"},
   });
   const exited = once(proc, "close");
   let diagnostic = "";
   proc.stderr.on("data", data => { diagnostic = (diagnostic + data).slice(-512); });
-  const row = {kind:"strict", round};
+  const row = {kind:"strict", round, startedAt};
   if (interval) row.intervalMs = interval;
   for await (const line of createInterface({input:proc.stdout})) {
     if (!line.startsWith("shell_ready_ms=")) continue;

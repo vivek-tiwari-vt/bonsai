@@ -2,9 +2,15 @@
 # One foreground VM boot series plus an independent stream of worker batches.
 set -eu
 prefix=${1:-build/pressure}
+export PRESSURE_TIMING=1
 mkdir -p "$(dirname "$prefix")"
 set -- node tests/external_mcp/stress.mjs
-if [ "${BULK_BACKGROUND:-0}" = 1 ]; then
+if [ "${BULK_QOS:-}" = utility ]; then
+    case $(uname -s) in
+        Darwin) set -- taskpolicy -c utility "$@" ;;
+        *) echo 'Utility QoS requires macOS' >&2; exit 2 ;;
+    esac
+elif [ "${BULK_BACKGROUND:-0}" = 1 ]; then
     case $(uname -s) in
         Darwin) set -- taskpolicy -b "$@" ;;
         *) set -- nice -n 10 "$@" ;;

@@ -205,3 +205,103 @@ fn branches_from_one_full_snapshot_or_reports_the_failed_stage() {
         run(case);
     }
 }
+
+#[test]
+fn timeline_refuses_stale_and_unsafe_snapshots_before_resume() {
+    let dir = std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("fc-{}-timeline", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let root = dir.join("root");
+    let store = dir.join("history");
+    let socket = dir.join("s");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let path = store.join("good");
+    let stage = store.join(".pending-good");
+    fs::create_dir(&store).unwrap();
+    fs::write(&root, b"hsqs").unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o444)).unwrap();
+    let command = |op: &str, label: &str| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_vm-freezer"));
+        cmd.arg(&socket)
+            .arg(op)
+            .arg(&root)
+            .arg(&store)
+            .arg(label)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        cmd
+    };
+    let rejected = |op: &str, label: &str, expected: &str| {
+        let out = command(op, label).output().unwrap();
+        let message = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            !out.status.success() && message.contains(expected),
+            "{message}"
+        );
+    };
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o755)).unwrap();
+    rejected("checkpoint", "good", "0700");
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+    rejected("checkpoint", "../other", "invalid checkpoint label");
+    let get = || request(&listener, "GET /vm/config", Value::Null);
+    let mut config = json!({"drives":[{"drive_id":"root","path_on_host":root,"is_root_device":true,
+        "is_read_only":true}],"machine-config":{"vcpu_count":1,"mem_size_mib":1},"network-interfaces":[{}]});
+    let child = command("checkpoint", "online").spawn().unwrap();
+    reply(get(), 200, config.clone());
+    assert!(!child.wait_with_output().unwrap().status.success());
+    config["network-interfaces"] = json!([]);
+    let child = command("checkpoint", "good").spawn().unwrap();
+    reply(get(), 200, config.clone());
+    reply(
+        request(&listener, "PATCH /vm", json!({"state":"Paused"})),
+        204,
+        Value::Null,
+    );
+    let capture = request(
+        &listener,
+        "PUT /snapshot/create",
+        json!({
+        "snapshot_type":"Full","snapshot_path":stage.join("state"),"mem_file_path":stage.join("ram")}),
+    );
+    fs::write(stage.join("state"), b"state").unwrap();
+    fs::File::create(stage.join("ram"))
+        .unwrap()
+        .set_len(1024 * 1024)
+        .unwrap();
+    reply(capture, 204, Value::Null);
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert!(!stage.exists());
+    rejected("checkpoint", "good", "already occupied");
+    let child = command("rewind", "good").spawn().unwrap();
+    reply(
+        request(
+            &listener,
+            "PUT /snapshot/load",
+            json!({
+        "snapshot_path":path.join("state"),"mem_backend":{"backend_type":"File","backend_path":path.join("ram")},
+        "resume_vm":false}),
+        ),
+        204,
+        Value::Null,
+    );
+    config["machine-config"]["vcpu_count"] = json!(2);
+    reply(get(), 200, config);
+    assert!(
+        String::from_utf8(child.wait_with_output().unwrap().stderr)
+            .unwrap()
+            .contains("left paused")
+    );
+    let state = path.join("state");
+    fs::remove_file(&state).unwrap();
+    std::os::unix::fs::symlink(&root, &state).unwrap();
+    rejected("rewind", "good", "private read-only");
+    fs::remove_file(&state).unwrap();
+    fs::write(&state, b"other").unwrap();
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o400)).unwrap();
+    rejected("rewind", "good", "backing image mismatch");
+    assert!(listener.accept().is_err());
+    fs::remove_dir_all(dir).unwrap();
+}

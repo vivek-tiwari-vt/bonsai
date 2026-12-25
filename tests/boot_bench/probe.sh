@@ -8,6 +8,8 @@ test "$(cat /proc/sys/kernel/kptr_restrict)" = 2
 test "$(cat /proc/sys/kernel/unprivileged_bpf_disabled)" = 1
 test "$(cat /proc/sys/fs/protected_hardlinks)" = 1
 test "$(cat /proc/sys/fs/protected_symlinks)" = 1
+test "$(cat /proc/sys/fs/protected_fifos)" = 2
+test "$(cat /proc/sys/fs/protected_regular)" = 2
 agentctl mode set headless
 if [ ! -b /dev/vdb ] && agentctl mode set headful 2>/dev/null; then exit 1; fi
 grep -q ' / squashfs ro,' /proc/mounts

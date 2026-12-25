@@ -30,8 +30,8 @@ build/desktop.squashfs: $(wildcard rootfs/desktop/*.sh rootfs/desktop/*.c rootfs
 
 workstation: workstation-kernel image desktop-image
 
-.PHONY: verify-workstation verify-codex stress-codex verify
-verify: check verify-boot-ram verify-branch-rollback verify-zero-trust verify-mcp verify-external-mcp verify-models verify-desktop verify-compat verify-integrated verify-persistence verify-scheduling verify-audit verify-review verify-context verify-select verify-inference verify-kvm-runner
+.PHONY: verify-workstation verify-codex stress-codex verify verify-workflows verify-breakers
+verify: check verify-boot-ram verify-branch-rollback verify-zero-trust verify-mcp verify-external-mcp verify-models verify-desktop verify-compat verify-integrated verify-persistence verify-scheduling verify-audit verify-review verify-context verify-select verify-inference verify-kvm-runner verify-workflows verify-breakers
 
 .PHONY: verify-firecracker verify-firecracker-nested verify-persistence verify-scheduling verify-audit verify-review verify-http
 verify-firecracker-nested: all
@@ -44,7 +44,10 @@ verify-firecracker: all
 verify-persistence: all tests/external_mcp/node_modules/.package-lock.json
 	ENGINE=$(ENGINE) ACCEL=$(ACCEL) node tests/persistence/verify.mjs
 
-verify-scheduling verify-audit verify-review verify-select: all tests/external_mcp/node_modules/.package-lock.json
+verify-workflows: all tests/external_mcp/node_modules/.package-lock.json
+	ENGINE=$(ENGINE) ACCEL=$(ACCEL) node tests/external_mcp/workflows.mjs
+
+verify-scheduling verify-audit verify-review verify-select verify-breakers: all tests/external_mcp/node_modules/.package-lock.json
 	ACCEL=$(ACCEL) node tests/external_mcp/$(@:verify-%=%).mjs
 
 .PHONY: verify-context verify-select verify-inference verify-kvm-runner verify-cache verify-skills desktop-preview benchmark-firecracker benchmark-compression
@@ -156,6 +159,8 @@ PROXY_MANIFEST = crates/secret-proxy/Cargo.toml
 broker:
 	$(HOST_CARGO) test --locked --manifest-path $(PROXY_MANIFEST)
 	$(HOST_CARGO) build --locked --manifest-path $(PROXY_MANIFEST) --example loopback
+	$(HOST_CARGO) build --locked --manifest-path $(PROXY_MANIFEST)
+	node crates/secret-proxy/tests/approved.mjs
 
 verify-zero-trust: all build/bench broker
 	PROXY=build/host-target/debug/examples/loopback ACCEL=$(ACCEL) tests/security_redteam/run.sh

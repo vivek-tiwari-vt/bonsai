@@ -5,6 +5,10 @@ import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { auditStream } from "./audit.mjs";
 
+const qos = process.env.BULK_QOS;
+if (qos && (process.platform !== "darwin" || qos !== "utility")) {
+  throw Error("BULK_QOS supports utility on macOS only");
+}
 const directory = mkdtempSync("/tmp/bonsai-mcp-");
 const path = directory + "/control";
 let guest;
@@ -39,7 +43,8 @@ server.listen(path, () => {
   const settings = ["PATH","QEMU","ACCEL","KERNEL","QEMU_ARCH","GUEST_RAM","VCPUS","MAX_JOBS",
     "ROOTFS_IMAGE","MODELS_IMAGE","WORKSPACE_IMAGE","DESKTOP_IMAGE","DEPS_SHA256","EGRESS_SOCKET"];
   const env = Object.fromEntries(settings.filter(k => process.env[k]).map(k => [k,process.env[k]]));
-  guest = spawn("/bin/sh", args, {
+  if (qos) args.unshift("-c", qos, "/bin/sh");
+  guest = spawn(qos ? "/usr/sbin/taskpolicy" : "/bin/sh", args, {
     cwd: fileURLToPath(new URL("../", import.meta.url)),
     env: { QEMU_ARCH: process.arch === "x64" ? "x86_64" : process.arch, ...env,
       MCP_SOCKET: path, AUDIT_SOCKET: audit ? auditPath : "" },

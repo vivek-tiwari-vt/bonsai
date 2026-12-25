@@ -51,14 +51,14 @@ The most useful starting point is a failed test. A fast VM saves milliseconds. A
 | What if every worker can reuse the same dependency installation? | [Read-only dependency disks](dependency-cache.md) and a [host model](inference.md) share immutable inputs or a model service without sharing writable workspaces. | Include hashing and model load time. Measure total host memory and time to passing tests across parallel VMs. |
 | What if a large job could warn the next worker before it starts? | [Profiled reservations](scheduling.md) use recent cgroup peaks. Frozen sessions stay charged. | Compare successful jobs per minute and out-of-memory kills under mixed loads. |
 
-### Next prototypes, in order
+### Follow-up experiments
 
 1. **Resume a task with evidence.** [Check handoffs](../README.md#hand-off-a-check-to-another-agent) now record input and runtime hashes plus changed paths and reject stale requests. Extend that to a persistent checkpoint ID, allowed paths and failing test IDs. Measure whether an agent after compaction picks the same next test as the original agent. [Developer report on context loss](https://github.com/openai/codex/issues/14347)
 2. **Suggest which tests to rerun.** Have the host associate observed input files with previous test runs. Rerun consumers of changed inputs first. Missing coverage, a toolchain change or incomplete telemetry must select the full suite. Compare against running everything on held-out commits before ever using a reduced suite as a gate.
 3. **Stop a runaway task without losing the work.** Give each task a host-owned wall-time and output budget. Freeze it when it crosses the budget, surface the last successful test and ask the operator to resume or discard. A frozen cgroup still consumes RAM. Use admission control before launching its replacement. [Developer report on memory use](https://github.com/anthropics/claude-code/issues/23883)
 4. **Show the smallest permission change that would unblock a job.** Convert an observed broker denial into a preview of one destination, method, byte cap and expiry. Require an operator grant and rerun in a fresh branch. Keep credentials on the host. Measure broad permissions avoided and time spent reviewing requests.
 
-These four prototypes are proposals. They can begin in the host controller without adding a database, language server or model runtime to the boot image.
+The first implementations cover [persistent task records and test prioritization](workflows.md), [job budgets](../crates/mcp-sysbus/README.md#stop-runaway-jobs) and [operator-supplied request previews](permissions.md). Test ordering keeps the full suite. Previews require a separate operator input because denial logs omit destinations. Measuring real review time, automatic next-step selection and saved model work remains open.
 
 ## Security integrations tested or reviewed
 

@@ -7,6 +7,10 @@ if [ ! -x "$app" ]; then
     trap 'agentctl mode set headless' EXIT
 fi
 test -x "$app"
+test -s /desktop/usr/lib/bonsai-image-guard.so
+for loader in /desktop/usr/libexec/glycin-loaders/*/*; do
+    grep -aq /usr/lib/bonsai-image-guard.so "$loader"
+done
 "$app" doctor
 checkpoint=$(agentctl checkpoint create before-apps)
 branch=$(agentctl branch spawn "$checkpoint" --count 1)
@@ -14,6 +18,13 @@ agentd run --branch "$branch" --desktop /bin/sh -ec '
     test "$(id -u)" = 1000
     test ! -e /run/user/ui.sock
     test ! -e /run/user/wayland-0
+    # Both packaged decoders fail closed unless their runtime denial checks pass.
+    printf "%s\n" "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"><rect width=\"8\" height=\"8\"/></svg>" >/tmp/icon.svg
+    gdk-pixbuf-pixdata /usr/share/icons/hicolor/16x16/apps/org.xfce.mousepad.png /tmp/png.pix
+    gdk-pixbuf-pixdata /tmp/icon.svg /tmp/svg.pix
+    test -s /tmp/png.pix
+    test -s /tmp/svg.pix
+    echo BONSAI_IMAGE_GUARD_OK
     cp /bin/busybox busybox
     cp /usr/bin/foot foot
     cp /usr/bin/mousepad mousepad

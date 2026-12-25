@@ -9,8 +9,11 @@ const TEST_TOKEN: &str = "synthetic-test-canary";
 
 fn policy() -> Policy {
     Policy {
-        handle: HANDLE.into(),
-        url: URL.into(),
+        grant: Grant::new(Fetch {
+            handle: HANDLE.into(),
+            url: URL.into(),
+        })
+        .unwrap(),
         token: TEST_TOKEN.into(),
     }
 }
@@ -29,7 +32,10 @@ fn invalid_policy_fails_at_startup() {
         assert!(
             Broker::new(
                 Policy {
-                    url: url.into(),
+                    grant: Grant {
+                        url: url.into(),
+                        ..policy().grant
+                    },
                     ..policy()
                 },
                 RootCertStore::empty()
@@ -52,7 +58,7 @@ fn invalid_policy_fails_at_startup() {
 
 #[tokio::test]
 async fn twelve_denials_over_one_serial_connection() {
-    let broker = Broker::new(policy(), RootCertStore::empty()).unwrap();
+    let mut broker = Broker::new(policy(), RootCertStore::empty()).unwrap();
     let (guest, server) = UnixStream::pair().unwrap();
     let guest_task = async {
         let mut io = BufReader::new(guest);
@@ -78,7 +84,6 @@ async fn twelve_denials_over_one_serial_connection() {
         assert_eq!(requests.len(), 12);
         for request in requests {
             let line = format!("{request}\n");
-            assert!(!broker.permits(line.as_bytes()));
             io.write_all(line.as_bytes()).await.unwrap();
             let mut reply = vec![];
             io.read_until(b'\n', &mut reply).await.unwrap();
@@ -100,8 +105,6 @@ async fn twelve_denials_over_one_serial_connection() {
 async fn tls_injects_once_and_blocks_reflection_redirects_and_oversized_replies() {
     let (acceptor, roots) = common::tls().unwrap();
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let mut broker = Broker::new(policy(), roots).unwrap();
-    broker.address = ("127.0.0.1".into(), listener.local_addr().unwrap().port());
     let request = json!({"handle":HANDLE,"url":URL}).to_string();
     for (status, body, allowed) in [
         ("200 OK", "answer".to_owned(), true),
@@ -109,6 +112,8 @@ async fn tls_injects_once_and_blocks_reflection_redirects_and_oversized_replies(
         ("302 Found", "redirect".to_owned(), false),
         ("200 OK", "x".repeat(BODY_LIMIT + 1), false),
     ] {
+        let mut broker = Broker::new(policy(), roots.clone()).unwrap();
+        broker.address = ("127.0.0.1".into(), listener.local_addr().unwrap().port());
         let server_task = async {
             let (client, _) = listener.accept().await.unwrap();
             let tls = acceptor.accept(client).await.unwrap();
@@ -141,5 +146,42 @@ async fn tls_injects_once_and_blocks_reflection_redirects_and_oversized_replies(
         } else {
             assert_eq!(reply, DENIED);
         }
+        assert_eq!(broker.reply(request.as_bytes()).await, DENIED);
     }
+}
+
+#[tokio::test]
+async fn expired_and_overbroad_grants_are_denied() {
+    let invalid =
+        |grant| Broker::new(Policy { grant, ..policy() }, RootCertStore::empty()).is_err();
+    assert!(invalid(Grant {
+        expires_at: now().unwrap(),
+        ..policy().grant
+    }));
+    assert!(invalid(Grant {
+        expires_at: now().unwrap() + MAX_SECONDS + 10,
+        ..policy().grant
+    }));
+    assert!(invalid(Grant {
+        method: "POST".into(),
+        ..policy().grant
+    }));
+    assert!(invalid(Grant {
+        max_uses: 2,
+        ..policy().grant
+    }));
+    assert!(invalid(Grant {
+        max_response_bytes: BODY_LIMIT + 1,
+        ..policy().grant
+    }));
+    assert!(invalid(Grant {
+        max_response_bytes: 0,
+        ..policy().grant
+    }));
+    let mut broker = Broker::new(policy(), RootCertStore::empty()).unwrap();
+    let request = json!({"handle":HANDLE,"url":URL}).to_string();
+    assert!(broker.permits(request.as_bytes()));
+    broker.expires = Instant::now();
+    assert_eq!(broker.reply(request.as_bytes()).await, DENIED);
+    assert!(!broker.used);
 }

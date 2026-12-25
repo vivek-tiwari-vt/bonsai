@@ -1,6 +1,8 @@
 //! Bounded session registry. Only agentd may start workloads.
+mod breaker;
 mod memory;
 use crate::{Result, number, optional, required};
+use breaker::{Breaker, Stream};
 use memory::{Budget, Profile};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -14,9 +16,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const CAP: usize = 8192;
-type Output = Arc<Mutex<Vec<u8>>>;
+type Output = Arc<Mutex<Stream>>;
 
-fn drain(mut pipe: impl Read + Send + 'static) -> (Output, thread::JoinHandle<()>) {
+fn drain(mut pipe: impl Read + Send + 'static, repeat: u64) -> (Output, thread::JoinHandle<()>) {
     let output = Output::default();
     let copy = output.clone();
     let handle = thread::spawn(move || {
@@ -25,16 +27,14 @@ fn drain(mut pipe: impl Read + Send + 'static) -> (Output, thread::JoinHandle<()
             if n == 0 {
                 break;
             }
-            let mut out = copy.lock().unwrap();
-            out.extend_from_slice(&data[..n]);
-            let skip = out.len().saturating_sub(CAP);
-            out.drain(..skip);
+            copy.lock().unwrap().push(&data[..n], repeat);
         }
     });
     (output, handle)
 }
 
 struct Job {
+    breaker: Breaker,
     child: Child,
     budget: Budget,
     profile: Option<Profile>,
@@ -59,7 +59,11 @@ impl Job {
             let _ = self.update();
             return;
         }
-        if self.frozen || now.saturating_duration_since(self.last) < self.idle {
+        self.breaker.check(now, &self.output, &self.error);
+        if self.frozen
+            || (self.breaker.reason.is_none()
+                && now.saturating_duration_since(self.last) < self.idle)
+        {
             return;
         }
         let group = vm_freezer::group(self.child.id());
@@ -99,10 +103,13 @@ impl Job {
         let mut fields = json!({
             "id":id, "running":live,"exit_code":self.status.and_then(|s| s.code()),
             "memory_request_bytes":self.budget.request, "memory_limit_bytes":self.budget.limit,
-            "stdout":String::from_utf8_lossy(&self.output.lock().unwrap()),
-            "stderr":String::from_utf8_lossy(&self.error.lock().unwrap()),
+            "stdout":String::from_utf8_lossy(&self.output.lock().unwrap().tail),
+            "stderr":String::from_utf8_lossy(&self.error.lock().unwrap().tail),
             "freeze_error":self.freeze_error
         });
+        if let Some(reason) = self.breaker.reason {
+            fields["breaker"] = json!(reason);
+        }
         if let Some(profile) = &self.profile {
             fields["memory_profile"] = json!(profile.name);
             fields["memory_peak_bytes"] = json!(profile.peak);
@@ -163,15 +170,16 @@ impl Job {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let mut job = Self::track(child, idle, budget);
+        let mut job = Self::track(child, idle, budget, Breaker::new(args));
         job.profile = profile;
         Ok(job)
     }
 
-    fn track(mut child: Child, idle: Duration, budget: Budget) -> Self {
-        let (output, a) = drain(child.stdout.take().unwrap());
-        let (error, b) = drain(child.stderr.take().unwrap());
+    fn track(mut child: Child, idle: Duration, budget: Budget, breaker: Breaker) -> Self {
+        let (output, a) = drain(child.stdout.take().unwrap(), breaker.repeat);
+        let (error, b) = drain(child.stderr.take().unwrap(), breaker.repeat);
         Self {
+            breaker,
             child,
             budget,
             profile: None,
@@ -250,6 +258,7 @@ fn full_registry_reaps_completed_jobs() {
                 request: 8 * memory::MIB,
                 limit: 64 * memory::MIB,
             },
+            Breaker::new(&Value::Null),
         );
         writeln!(job.child.stdin.as_mut().unwrap(), "{id}").unwrap();
         registry.lock().unwrap().jobs.insert(id, job);
@@ -364,7 +373,10 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
                 .ok_or_else(|| Error::other("expired job"))?;
             job.update()?;
             job.last = Instant::now();
-            if job.status.is_some() || start.elapsed() > Duration::from_secs(5) {
+            if job.status.is_some()
+                || job.breaker.reason.is_some()
+                || start.elapsed() > Duration::from_secs(5)
+            {
                 return Ok(job.summary(id));
             }
         }
@@ -385,7 +397,18 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
         match name {
             "sys.proc.wake" | "sys.proc.freeze" => {
                 let freeze = name.ends_with(".freeze");
+                let tripped = job.breaker.reason.is_some();
+                if !freeze && tripped && args["acknowledge"] != true {
+                    return Err(Error::other("circuit breaker tripped, acknowledge or stop"));
+                }
+                if !freeze && tripped {
+                    job.output.lock().unwrap().reset();
+                    job.error.lock().unwrap().reset();
+                }
                 elapsed = Some(vm_freezer::set_frozen(&group, freeze)?.as_micros());
+                if !freeze && tripped {
+                    job.breaker.reset();
+                }
                 job.frozen = freeze;
                 job.last = Instant::now();
                 job.freeze_error = None;

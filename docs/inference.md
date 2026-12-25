@@ -57,6 +57,51 @@ one completed reply. Check `truncated` before using the output.
 [Generation API](https://docs.ollama.com/api/generate) ·
 [Qwen2.5-Coder model](https://ollama.com/library/qwen2.5-coder:0.5b)
 
+## Share non-sensitive context and replies
+
+Start a separate controller per trusted project and model revision.
+Set `BONSAI_INFERENCE_CACHE_SECONDS=60` on the server to enable sharing
+for one minute. Values 1–300 are allowed. Zero is the default and disables
+the extra tool and parameters. Pass only non-sensitive, intentionally shared
+material. Never store credentials or secrets. The controller does no automatic
+secret detection.
+
+1. Call `sys.ai.context` with `{"text":"Project rules and a selected source excerpt"}`.
+   Pass the returned `structuredContent.context_id` to trusted workers.
+2. Workers call `sys.ai.generate` with a `prompt` and this `context_id`.
+   The controller sends the stored prefix, two newlines and the prompt to
+   the model. The combined UTF-8 length must fit 3,072 bytes. Use a fresh
+   context after repository changes. Missing or expired handles fail closed.
+3. Set `reuse:true` for an identical non-sensitive request that may reuse a
+   previous completion. This is independent of the optional prefix. The
+   cache key includes the model tag, context ID, complete rendered input
+   and output limit. Do not change the tag's underlying model during a session.
+   A shared prefix saves transfer into the controller. No inference-engine
+   KV reuse is assumed for different prompts.
+
+Each server holds up to 16 prefixes and 16 completed replies in RAM.
+Entries expire from insertion and evict oldest first. The server retains
+the prefix and eligible reply text. It uses a digest for the reply key.
+Failed, incomplete, length-truncated and over-16-KiB replies are excluded
+from storage. A maximum of 32 callers, including cancellations, may share an active
+generation. One cancellation leaves the other callers running. When the
+last leaves, the controller aborts that upstream call.
+
+Read `structuredContent.cache` for `miss`, `joined` or `hit`. Reused results
+report zero generation tokens and `reusedTokens` with the original output
+count. Timings measure the current call. The controller writes no cache
+files. Closing it drops all entries. Host swap, external logging and the
+inference daemon's own retention settings are independent. Same-controller
+agents can infer whether input has been seen through the hit indicator.
+Never share a controller across trust domains.
+
+Run `node tests/inference/cache.mjs` against the dedicated model service.
+The [Apple M2 measurement](../tests/inference/cache-m2.jsonl) used one
+generation for two simultaneous identical requests. With the model initially
+unloaded but locally installed, the pair completed in 2,206.72 ms. The
+following 100 hits took 0.14 ms median and 3.25 ms p95 including the MCP
+round trip. This measures exact reply retrieval only.
+
 ## Verify and measure
 
 Run from the project root with the settings above. The first check only uses

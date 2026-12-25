@@ -18,6 +18,9 @@ if [ ! -f "qemu-$version/.extracted" ]; then
     tar -xJf qemu-$version.tar.xz
     touch "qemu-$version/.extracted"
 fi
+if ! grep -Fq 'Bonsai: map a raw Linux Image once' "qemu-$version/hw/arm/boot.c"; then
+    patch -d "qemu-$version" -p1 < ../tools/hvf-image.patch
+fi
 uv venv --allow-existing --python 3.13 qemu-tools
 uv pip install --python qemu-tools/bin/python ninja==1.13.2 meson==1.13.1
 export PATH="$PWD/qemu-tools/bin:$PATH"
@@ -32,4 +35,4 @@ cp "$dtc/lib/libfdt.a" static/
     --extra-ldflags="-L$PWD/static -Wl,-dead_strip -Wl,-x" --without-default-devices --with-devices-aarch64=bonsai \
     --disable-werror --disable-docs
 ninja -j"${JOBS:-5}" qemu-system-aarch64
-./qemu-system-aarch64 --version
+test -x ./qemu-system-aarch64

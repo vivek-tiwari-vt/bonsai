@@ -54,6 +54,8 @@ fn setup() -> io::Result<()> {
         ("/proc/sys/kernel/unprivileged_bpf_disabled", "1"),
         ("/proc/sys/fs/protected_hardlinks", "1"),
         ("/proc/sys/fs/protected_symlinks", "1"),
+        ("/proc/sys/fs/protected_fifos", "2"),
+        ("/proc/sys/fs/protected_regular", "2"),
     ] {
         fs::write(path, value)?;
     }

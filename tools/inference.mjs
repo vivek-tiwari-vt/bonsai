@@ -1,6 +1,7 @@
 // Trusted host stdio only. An operator chooses a preinstalled local model.
 import { request } from "node:http";
 import { createRequire } from "node:module";
+import { createHash, randomUUID } from "node:crypto";
 
 const require = createRequire(new URL("../tests/external_mcp/package.json", import.meta.url));
 const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
@@ -9,6 +10,8 @@ const { z } = require("zod");
 
 const port = Number(process.env.BONSAI_INFERENCE_PORT ?? 11434);
 const model = process.env.BONSAI_MODEL ?? "qwen2.5-coder:0.5b";
+const ttl = Number(process.env.BONSAI_INFERENCE_CACHE_SECONDS ?? 0);
+if (!Number.isInteger(ttl) || ttl < 0 || ttl > 300) throw Error("Cache lifetime must be 0–300 seconds");
 if (!Number.isInteger(port) || port < 1 || port > 65535 ||
     !/^[a-zA-Z0-9._-]+:[a-zA-Z0-9._-]+$/.test(model) || /cloud/i.test(model)) {
   throw Error("Expected a loopback port and local name:tag");
@@ -56,14 +59,7 @@ async function localModel() {
 const server = new McpServer({name:"bonsai-inference", version:"1"});
 let active = 0;
 const failure = text => ({isError:true, content:[{type:"text", text}]});
-server.registerTool("sys.ai.generate", {
-  description:"Generate untrusted text on a shared local model. Never execute its output automatically.",
-  inputSchema:z.strictObject({
-    prompt:z.string().min(1).max(3072),
-    max_tokens:z.number().int().min(1).max(512).optional(),
-  }),
-}, async ({prompt, max_tokens = 128}, {signal}) => {
-  if (Buffer.byteLength(prompt) > 3072) return failure("Prompt exceeds 3072 bytes");
+async function generate(prompt, max_tokens, signal) {
   if (active >= 2) return failure("Local inference busy");
   active++;
   const start = performance.now();
@@ -96,6 +92,93 @@ server.registerTool("sys.ai.generate", {
     active--;
   }
   return failure("Invalid or incomplete model reply");
+}
+
+// A trusted controller process is the sharing boundary. Nothing is persisted.
+const contexts = new Map(), replies = new Map(), running = new Map();
+function remember(store, key, value) {
+  if (store.size >= 16) store.delete(store.keys().next().value);
+  store.set(key, {value, expires:performance.now()+ttl*1000});
+}
+function lookup(store, key) {
+  const entry = store.get(key);
+  if (entry?.expires > performance.now()) return entry.value;
+  store.delete(key);
+}
+if (ttl) {
+  setInterval(() => {
+    for (const store of [contexts,replies]) for (const key of store.keys()) lookup(store,key);
+  }, 1000).unref();
+  server.registerTool("sys.ai.context", {
+    description:"Share a non-sensitive text prefix within this trusted controller.",
+    inputSchema:z.strictObject({text:z.string().min(1).max(3072)}),
+  }, async ({text}) => {
+    if (Buffer.byteLength(text) > 3072) return failure("Context exceeds 3072 bytes");
+    const context_id = randomUUID();
+    remember(contexts, context_id, text);
+    return {content:[{type:"text", text:context_id}], structuredContent:{context_id,ttlSeconds:ttl}};
+  });
+}
+
+server.registerTool("sys.ai.generate", {
+  description:"Generate untrusted text on a shared local model. Never execute its output automatically.",
+  inputSchema:z.strictObject({
+    prompt:z.string().min(1).max(3072),
+    max_tokens:z.number().int().min(1).max(512).optional(),
+    ...(ttl ? {context_id:z.string().uuid().optional(), reuse:z.boolean().optional()} : {}),
+  }),
+}, async ({prompt, max_tokens = 128, context_id, reuse}, {signal}) => {
+  if (context_id) {
+    const prefix = lookup(contexts,context_id);
+    if (!prefix) return failure("Unknown or expired context");
+    prompt = prefix+"\n\n"+prompt;
+  }
+  if (Buffer.byteLength(prompt) > 3072) return failure("Prompt exceeds 3072 bytes");
+  if (!reuse) return generate(prompt,max_tokens,signal);
+  const start = performance.now();
+  // Bind reuse to the complete rendered input, model, token limit and context handle.
+  const key = createHash("sha256").update(JSON.stringify([model,context_id,prompt,max_tokens])).digest("hex");
+  const replay = (result,cache) => ({
+    content:result.content,
+    structuredContent:{model,cache,totalMs:performance.now()-start,firstTextMs:null,decodeMs:0,
+      promptTokens:0,outputTokens:0,reusedTokens:result.structuredContent.outputTokens,
+      truncated:result.structuredContent.truncated},
+  });
+  const saved = lookup(replies,key);
+  if (saved) return replay(saved,"hit");
+  let job = running.get(key);
+  const joined = !!job;
+  if (!job) {
+    if (active >= 2) return failure("Local inference busy");
+    job = {abort:new AbortController(), users:0, admitted:0};
+    running.set(key,job);
+    job.result = generate(prompt,max_tokens,job.abort.signal).then(result => {
+      if (!job.abort.signal.aborted && !result.isError && !result.structuredContent.truncated &&
+          Buffer.byteLength(result.content[0].text) <= 16384) remember(replies,key,result);
+      return result;
+    }).finally(() => { if (running.get(key) === job) running.delete(key); });
+  }
+  // Even cancelled Promise.race callbacks can live until the generation settles.
+  if (job.admitted >= 32) return failure("Local inference busy");
+  job.admitted++;
+  job.users++;
+  // A cancelled caller must not cancel a generation still needed by another agent.
+  const cancelled = Promise.withResolvers();
+  const stop = () => cancelled.resolve(failure("Cancelled"));
+  signal.addEventListener("abort",stop,{once:true});
+  try {
+    if (signal.aborted) stop();
+    const result = await Promise.race([job.result,cancelled.promise]);
+    if (result.isError) return result;
+    if (joined) return replay(result,"joined");
+    return {...result,structuredContent:{...result.structuredContent,cache:"miss"}};
+  } finally {
+    signal.removeEventListener("abort",stop);
+    if (!--job.users && running.get(key) === job) {
+      running.delete(key);
+      job.abort.abort();
+    }
+  }
 });
 
 await localModel();

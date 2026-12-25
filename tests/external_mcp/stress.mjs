@@ -74,6 +74,7 @@ async function batch(kind, count, round) {
     const used = async () => (await call("sys.proc.memory")).used_bytes;
     row.idleBytes = await used();
     const {snapshot} = await call("sys.state.checkpoint", {label:"stress"});
+    if (process.env.PRESSURE_TIMING) row.startedAt = Date.now();
     const start = performance.now();
     const {branches} = await call("sys.state.branch", {snapshot, count});
     row.branchMs = performance.now() - start;

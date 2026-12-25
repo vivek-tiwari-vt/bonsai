@@ -12,10 +12,14 @@ kernel=$(realpath "${KERNEL:-build/kernel}")
 umask 077
 dir=$(mktemp -d /tmp/bonsai-fc.XXXXXXXX)
 pids=""
-cleanup() {
-    rc=$?
+stop_vms() {
     for pid in $pids; do kill "$pid" 2>/dev/null || true; done
     for pid in $pids; do wait "$pid" 2>/dev/null || true; done
+    pids=""
+}
+cleanup() {
+    rc=$?
+    stop_vms
     if [ "$rc" != 0 ]; then
         for log in "$dir"/*.log; do tail -40 "$log" >&2; done
     fi
@@ -78,4 +82,28 @@ done
 launch restored
 "$ctl" "$dir/restored.sock" restore "$dir/state" "$dir/ram"
 check restored 'test "$claim" = in_ram && test "$(cat /workspace/probe)" = retained' RESTORED_ORIGINAL
+stop_vms
+# The nested harness stores snapshots in tmpfs. No clone uses this pair now.
+rm "$dir/state" "$dir/ram"
+
+# Keep a UID 1000 process blocked in a FIFO read across both checkpoints.
+mkdir "$dir/history"
+launch live
+"$ctl" "$dir/live.sock" start "$kernel" "$root"
+expect live 'agentos# '
+check live 'agentd run sh -ec '\''v=$(id -u); mkfifo wake; read msg <wake; echo "$v-$msg" > answer'\'' & worker=$!; while ! test -p /workspace/wake; do sleep .1; done' WORKER_BLOCKED
+for label in before after; do
+    check live "claim=$label && echo data-$label > /workspace/probe" "CAPTURE_$label"
+    "$ctl" "$dir/live.sock" checkpoint "$root" "$dir/history" "$label"
+    "$ctl" "$dir/live.sock" resume
+done
+test "$("$ctl" timeline "$dir/history")" = '{"checkpoints":["after","before"]}'
+check live 'claim=later && echo changed > /workspace/probe && echo later > /workspace/wake && wait "$worker" && test "$(cat /workspace/answer)" = 1000-later' SOURCE_ADVANCED
+stop_vms
+for label in after before; do
+    launch "$label"
+    "$ctl" "$dir/$label.sock" rewind "$root" "$dir/history" "$label"
+    check "$label" 'test "$claim" = '"$label"' && test "$(cat /workspace/probe)" = data-"$claim" && test ! -e /workspace/answer && echo "$claim" > /workspace/wake && wait "$worker" && test "$(cat /workspace/answer)" = 1000-"$claim"' "REWOUND_$label"
+done
+echo BONSAI_TIMELINE_OK
 echo BONSAI_FIRECRACKER_OK

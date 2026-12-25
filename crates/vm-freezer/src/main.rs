@@ -8,6 +8,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
+mod timeline;
 
 fn request(socket: &str, method: &str, path: &str, body: Value) -> io::Result<Value> {
     let mut stream = UnixStream::connect(socket)?;
@@ -88,8 +89,15 @@ struct Layout {
     ram_bytes: u64,
 }
 
-fn config(socket: &str, root: &str) -> io::Result<Layout> {
+fn config(socket: &str, root: &str, offline: bool) -> io::Result<Layout> {
     let config = request(socket, "GET", "/vm/config", Value::Null)?;
+    if offline
+        && !config["network-interfaces"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+    {
+        return Err(Error::other("timeline requires a disconnected guest"));
+    }
     let drive = &config["drives"][0];
     let id = drive["drive_id"].as_str().unwrap_or_default();
     let machine = &config["machine-config"];
@@ -167,7 +175,7 @@ fn start(socket: &str, kernel: &str, root: &str) -> io::Result<()> {
         "/boot-source",
         json!({
             "kernel_image_path":kernel,
-            "boot_args":"console=ttyS0 reboot=k panic=1 rootfstype=squashfs init=/sbin/agentd quiet bonsai.console=pipe"
+            "boot_args":"console=ttyS0 reboot=k panic=1 rootfstype=squashfs init=/sbin/agentd quiet pty.legacy_count=0 bonsai.console=pipe"
         }),
     )?;
     request(
@@ -248,7 +256,7 @@ fn branch(source: &str, root: &str, state: &str, memory: &str, targets: &[&str])
     }
     let disk = || immutable_root(root);
     let original = disk()?;
-    let expected = config(source, root)?;
+    let expected = config(source, root, false)?;
     execute(&[source, "full", state, memory])?;
     let ram = fs::symlink_metadata(memory)?;
     let snapshot = fs::symlink_metadata(state)?;
@@ -263,7 +271,7 @@ fn branch(source: &str, root: &str, state: &str, memory: &str, targets: &[&str])
     // Load paused everywhere so a failure cannot release a subset of guests.
     parallel(targets, |target| {
         load(target, state, memory, false)?;
-        if config(target, root)? != expected {
+        if config(target, root, false)? != expected {
             return Err(Error::other("restored drive, CPU or memory mismatch"));
         }
         Ok(())
@@ -288,6 +296,11 @@ fn branch(source: &str, root: &str, state: &str, memory: &str, targets: &[&str])
 
 fn execute(args: &[&str]) -> io::Result<()> {
     match args {
+        ["timeline", store] => timeline::list(store),
+        [socket, "checkpoint", root, store, label] => {
+            timeline::checkpoint(socket, root, store, label)
+        }
+        [socket, "rewind", root, store, label] => timeline::rewind(socket, root, store, label),
         [socket, "start", kernel, root] => start(socket, kernel, root),
         [socket, op @ ("pause" | "resume")] => {
             let state = if *op == "pause" { "Paused" } else { "Resumed" };
@@ -311,7 +324,7 @@ fn execute(args: &[&str]) -> io::Result<()> {
             branch(source, root, state, memory, targets)
         }
         _ => Err(Error::other(
-            "usage: vm-freezer SOCKET start KERNEL ROOT|pause|resume|full STATE MEMORY|diff STATE MEMORY|restore STATE MEMORY|branch ROOT STATE MEMORY TARGET...",
+            "usage: vm-freezer timeline STORE or vm-freezer SOCKET start KERNEL ROOT|pause|resume|full STATE MEMORY|diff STATE MEMORY|restore STATE MEMORY|branch ROOT STATE MEMORY TARGET...|checkpoint ROOT STORE LABEL|rewind ROOT STORE LABEL",
         )),
     }
 }
