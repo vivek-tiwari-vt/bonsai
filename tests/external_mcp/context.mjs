@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { guest } from "./guest.mjs";
 
-const {client, transport, call} = guest();
+const {client, transport, call:invoke} = guest();
+const reusable = process.env.REUSE_TRANSFER === "1";
+const call = (name,args) => invoke(name, reusable && name === "sys.fs.transfer" ? {...args,reusable} : args);
 const batches = Number(process.env.CONTEXT_BATCHES || 32);
 assert(Number.isInteger(batches) && batches >= 1 && batches <= 256);
 const width = 32;
@@ -10,7 +12,7 @@ const files = batches * width;
 const query = "unique_context_result";
 function record(name, start, round, bytes) {
   const elapsed = performance.now() - start;
-  console.log(JSON.stringify({kind:"context",name,round,files,elapsedMs:elapsed,bytes,
+  console.log(JSON.stringify({kind:"context",name,round,files,reusable,elapsedMs:elapsed,bytes,
     ...(bytes && {MiBps:bytes * 1000 / (1024 ** 2 * elapsed)})}));
 }
 try {

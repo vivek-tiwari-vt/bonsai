@@ -14,7 +14,9 @@ dependencies = [
 name = "agentd"
 version = "0.1.0"
 dependencies = [
+ "agentctl",
  "cow-branch",
+ "ebpf-flight-recorder",
  "libc",
  "mcp-sysbus",
  "serde_json",

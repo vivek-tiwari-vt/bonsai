@@ -1,6 +1,8 @@
 //! Run as the session UID. Pin each directory to avoid symlink races during writes.
 mod context;
 mod index;
+pub use worker::{release_index, reusing};
+mod worker;
 use crate::{Result, required};
 use serde_json::{Value, json};
 use std::ffi::{CStr, CString};
@@ -227,6 +229,9 @@ fn replace(parent: &File, name: &CStr, bytes: &[u8], mode: u32) -> Result<()> {
 }
 
 pub fn run(root: &Path, name: &str, args: &Value) -> Result<Value> {
+    if name == "context-worker" {
+        return worker::serve(root);
+    }
     if name == "sys.fs.context" {
         return context::search(root, args);
     }

@@ -91,6 +91,9 @@ fn execute(group: &Path) -> io::Result<i32> {
         .env("HOME", "/workspace")
         .stdin(Stdio::null())
         .current_dir(workspace);
+    if let Some(fd) = env::var_os("AGENT_SHARED_FD") {
+        child.env("AGENT_SHARED_FD", fd);
+    }
     if allow_egress {
         child.env("AGENTOS_EGRESS", "1");
     }
@@ -269,7 +272,30 @@ pub fn turn() -> io::Result<()> {
         println!("{result}");
         return Ok(());
     }
-    Err(Command::new(program)
+    let mut command = Command::new(program);
+    if let Ok(value) = env::var("AGENT_SHARED_FD") {
+        let fd = value.parse::<i32>().map_err(Error::other)?;
+        // The guard marks every extra descriptor close-on-exec. Restore only
+        // the approved read-only object after checking kernel-enforced seals.
+        let seals =
+            libc::F_SEAL_WRITE | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_SEAL;
+        // SAFETY: fcntl validates the descriptor in this single-threaded process.
+        unsafe {
+            let actual = libc::fcntl(fd, libc::F_GET_SEALS);
+            if fd < 3
+                || actual < 0
+                || actual & seals != seals
+                || libc::fcntl(fd, libc::F_GETFL) & libc::O_ACCMODE != libc::O_RDONLY
+                || libc::fcntl(fd, libc::F_SETFD, 0) < 0
+            {
+                return Err(Error::other("invalid shared context"));
+            }
+        }
+        command
+            .env_remove("AGENT_SHARED_FD")
+            .env("BONSAI_SHARED_PATH", format!("/proc/self/fd/{fd}"));
+    }
+    Err(command
         .env("PATH", mcp_sysbus::session_path())
         .args(args)
         .exec())

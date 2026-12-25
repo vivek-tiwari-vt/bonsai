@@ -199,4 +199,5 @@ try {
   engine.close();
   rmSync(dir,{recursive:true,force:true});
 }
+await import("./budget.mjs");
 console.log("BONSAI_INFERENCE_OK");

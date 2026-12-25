@@ -65,9 +65,13 @@ verify-persistence: all tests/external_mcp/node_modules/.package-lock.json
 verify-workflows: all tests/external_mcp/node_modules/.package-lock.json
 	ENGINE=$(ENGINE) ACCEL=$(ACCEL) node tests/external_mcp/workflows.mjs
 
-.PHONY: verify-resources
-verify-scheduling verify-resources verify-audit verify-review verify-select verify-breakers: all tests/external_mcp/node_modules/.package-lock.json
+.PHONY: verify-resources verify-scheduler verify-shared verify-predict verify-indexed verify-transfer stress-capacity
+verify: verify-scheduler verify-shared verify-predict verify-indexed verify-transfer
+verify-scheduling verify-resources verify-audit verify-review verify-select verify-breakers verify-scheduler verify-shared verify-predict verify-indexed verify-transfer: all tests/external_mcp/node_modules/.package-lock.json
 	ACCEL=$(ACCEL) node tests/external_mcp/$(@:verify-%=%).mjs
+
+stress-capacity: all tests/external_mcp/node_modules/.package-lock.json
+	ACCEL=$(ACCEL) WORKLOADS=shell LEVELS=512 node tests/external_mcp/stress.mjs
 
 .PHONY: verify-audit-protocol
 verify-audit: verify-audit-protocol

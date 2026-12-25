@@ -52,7 +52,13 @@ while read -r flag; do
     esac
 done < "$out/required.config"
 [ "$missing" = 0 ] || exit 1
-make -s -C "$src" -j"${JOBS:-4}" O="$out" "$image"
+# ARM microVM boot waits for trace_eval_sync to finish formatting tracepoint
+# metadata. Optimize that object for speed and leave the rest optimized for size.
+set -- "$image"
+if [ "$arch" = arm64 ] && [ "$target" != build/workstation-kernel ]; then
+    set -- CFLAGS_trace_events.o=-O3 "$@"
+fi
+make -s -C "$src" -j"${JOBS:-4}" O="$out" "$@"
 # Preserve bzImage for QEMU and expose the uncompressed ELF to Firecracker.
 if [ "$arch" = x86 ] && [ "$target" = build/kernel ]; then
     cp "$out/vmlinux" build/vmlinux.tmp

@@ -30,6 +30,18 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
     let s = json!({"type":"string"});
     let i = json!({"type":"integer","minimum":1});
     add(
+        "sys.mem.publish",
+        "Seal up to 32 KiB of UTF-8 context on this connection. Supply shared_id at launch to grant access via BONSAI_SHARED_PATH.",
+        json!({"content":{"type":"string","maxLength":32768}}),
+        &["content"],
+    );
+    add(
+        "sys.mem.release",
+        "Prevent future grants. Existing readers keep access until they close the object.",
+        json!({"shared_id":i}),
+        &["shared_id"],
+    );
+    add(
         "sys.state.list",
         "List active view, writable branches, snapshots and persistence mode",
         json!({}),
@@ -91,6 +103,9 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
             tool,
             desc,
             json!({"program":s,"args":{"type":"array","items":s},"branch":s,"idle_ms":i,
+                   "shared_id":i,
+                   "cpu_reserve_millicores":{"type":"integer","minimum":10,"maximum":4000,
+                       "description":"Opt into adaptive scheduling with a reserved share of the managed pool, bounded by the CPU ceiling."},
                    "cpu_millicores":cpu,"cpu_weight":weight,"resources_locked":lock,
                    "pids_limit":{"type":"integer","minimum":2,"maximum":512,"description":"Maximum tasks including launcher and threads"},
                    "wall_ms":{"type":"integer","minimum":25,"maximum":86400000,"description":"Freeze on elapsed time, including idle time"},
@@ -114,6 +129,18 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
         "Set one CPU ceiling or weight and optionally lock, or lock alone. Use id and pid from sys.proc.list.",
         json!({"id":i,"pid":i,"cpu_millicores":cpu,"cpu_weight":weight,"resources_locked":lock}),
         &["id", "pid"],
+    );
+    add(
+        "sys.proc.wait_model",
+        "Return unused CPU to the pool while waiting for inference. Zero resumes the job.",
+        json!({"id":i,"pid":i,"wait_ms":{"type":"integer","minimum":0,"maximum":60000}}),
+        &["id", "pid", "wait_ms"],
+    );
+    add(
+        "sys.proc.rebalance",
+        "Recompute adaptive CPU quotas. An optional pool limit of zero restores guest capacity.",
+        json!({"pool_millicores":{"type":"integer","minimum":0,"maximum":256000}}),
+        &[],
     );
     add(
         "sys.proc.memory",
@@ -161,13 +188,14 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
     add(
         "sys.fs.transfer",
         "Read up to 64 paths in order. Supply matching contents to write UTF-8 files, atomic per file only. Use a branch for group rollback.",
-        json!({"paths":strings,"contents":strings,"branch":s}),
+        json!({"paths":strings,"contents":strings,"branch":s,"reusable":{"type":"boolean","default":false}}),
         &["paths"],
     );
     add(
         "sys.fs.context",
         "List paths recursively or supply a literal query for matching lines. Filter by path_contains or directory. Check truncated and skipped before inferring absence.",
         json!({"directory":s,"query":s,"path_contains":s,"branch":s,"limit":i,
+               "indexed":{"type":"boolean","default":false},
                "offset":{"type":"integer","minimum":0},"include_hidden":{"type":"boolean","default":false}}),
         &[],
     );
@@ -425,7 +453,18 @@ fn mode(args: &Value) -> Result<Value> {
 }
 
 pub fn call(registry: &jobs::Registry, name: &str, args: &Value) -> Result<Value> {
+    if name == "sys.fs.transfer" && args["reusable"] == true {
+        return mcp_sysbus::workspace::reusing(name, args);
+    }
+    if name == "sys.fs.context" && args["indexed"] == true {
+        return mcp_sysbus::workspace::reusing(name, args);
+    }
+    if name.starts_with("sys.state.") || matches!(name, "sys.mode.set" | "sys.fs.context") {
+        mcp_sysbus::workspace::release_index();
+    }
     match name {
+        "sys.mem.publish" => crate::shared::publish(args),
+        "sys.mem.release" => crate::shared::release(args),
         "sys.mode.set" => mode(args),
         "sys.flight.logs" => flight(args),
         _ if name.starts_with("sys.state.") => state(name, args),

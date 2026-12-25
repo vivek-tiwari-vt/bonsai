@@ -7,7 +7,10 @@ case "$1" in
             printf '%s %s bytes (limit %s)\n' "$1" "$bytes" "$2"
             [ "$bytes" -gt 0 ] && [ "$bytes" -le "$2" ] || exit 1
         }
-        check_size build/rootfs.squashfs 25000000
+        case $(uname -m) in
+            aarch64) check_size build/rootfs.squashfs 2097151 ;;
+            *) check_size build/rootfs.squashfs 25000000 ;;
+        esac
         check_size build/agentd 5000000
         ;;
     deps)

@@ -1,5 +1,7 @@
 # Scheduling and automated branch selection
 
+See [adaptive reservations](scheduler.md) for admission, demand-based borrowing, pool changes and model waits.
+
 ## Set a budget per subagent
 
 Start each subagent with its own `sys.proc.spawn` or `sys.proc.run`. Bonsai places the launcher, the workload and its descendants in one [Linux cgroup](https://docs.kernel.org/6.12/admin-guide/cgroup-v2.html). A compiler that starts eight helpers shares the original budget with all eight. Two agents launched by the same shell share one budget. Use separate jobs for independent control.
@@ -52,7 +54,7 @@ Use a distinct label for each project, tool and workload size. The label accepts
 | New profile, failed sample or missing telemetry | Full default cap, normally 64 MiB |
 | Successful profile history | Highest peak plus 25%, bounded between 8 MiB and the cap |
 
-The predictor considers up to eight completed jobs with the same label, newest launch first, retained in the guest's bounded registry. History can be evicted and resets on VM exit. Check `sys.proc.memory` for aggregate headroom. A frozen job retains its reservation. The maximum job count remains 128, with eight by default. The supervisor needs at least `3 × MAX_JOBS + 64` available file descriptors.
+The predictor considers up to eight completed jobs with the same label, newest launch first, retained in the guest's bounded registry. History can be evicted and resets on VM exit. Check `sys.proc.memory` for aggregate headroom. A frozen job retains its reservation. The maximum job count is 512, with eight by default. The supervisor needs at least `3 × MAX_JOBS + 128` available file descriptors.
 
 A prediction can underestimate a larger input. For critical jobs, set a hard limit and reserve it in full. The profile is an operator hint, not a security boundary. The scheduling test checks a varying 13-job trace, overlapping profiled services, reservation reclamation, failure fallback and explicit overrides.
 

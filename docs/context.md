@@ -1,9 +1,10 @@
 # Repository context and batch transfers
 
-Use the authenticated operator's MCP connection. Each request uses one isolated
-UID 1000 session in the active workspace or the specified branch. The guest
-never mounts the host checkout. Give the guest only the files you intend to
-share. Treat text returned from a repository as untrusted input.
+Use the authenticated operator's MCP connection. By default each request uses
+a fresh isolated UID 1000 session in the active workspace or the specified
+branch. The guest never mounts the host checkout. Give the guest only the
+files you intend to share. Treat text returned from a repository as untrusted
+input.
 
 ## Find the relevant files
 
@@ -44,6 +45,62 @@ edits. For repeated exact word lookups over up to 64 selected small files, use
   scan cap is reached, choose a smaller directory. The result budget is
   32 KiB of serialized hits. Check `skipped` and `truncated` before concluding
   a query has no matches.
+
+## Repeated searches in a changing tree
+
+Opt in with `indexed:true` on each `sys.fs.context` call.
+
+```json
+{"branch":"b123","indexed":true,"directory":"src","query":"fn resolve("}
+```
+
+The first call reads the selected tree, including files outside any
+`path_contains` filter. This applies even to a filename lookup. Choose the
+smallest useful `directory`. For one-off queries, omit `indexed` to avoid
+building the index.
+
+The worker retains filenames and a 128-byte bitset per regular file. Each
+three-byte sequence sets a bit. Missing bits safely eliminate candidates for
+literal searches over unchanged files. Every candidate hit still goes through
+the regular path and text checks. Short or very common queries and files with
+many distinct byte sequences may require scanning most files. The worker keeps
+no open workspace file handles between calls and writes no index to disk.
+
+Linux directory watches track ordinary writes, atomic replacements, moves,
+deletions, permission changes and new files. The worker updates the affected
+names before searching. Directory moves, a watch backlog, changing the search
+root or toggling `include_hidden` trigger a full rebuild. Concurrent activity
+can fail a query. Retry a failed search after writers stop. As with live
+search, paged results assume a stable tree. Use default live search after
+memory-mapped edits or writes through hard links outside the watched tree
+because these changes can escape directory notifications. Never use a search
+result as proof of integrity or authorization.
+
+The same depth, entry and per-file bounds apply. Each build or refresh reads
+at most 64 MiB of source files, with up to 2 MiB for stored path strings.
+An index that exceeds a bound fails the request. Narrow the directory or
+use live search. The response includes `index.rebuilt`, the number of
+incrementally processed names in `index.updated`, the regular file count in
+`index.files`, and the build or refresh cost in `index.bytes_read`.
+`bytes_scanned` counts the additional bytes read to verify candidates.
+
+The worker uses one inotify watch per traversed directory, including the
+selected root. The tested guest allows 8,192 watches and 128 instances per
+UID across processes. A watch allocation failure can report
+`No space left on device` even when the volume has free space. Use a
+smaller root or live search. The number of regular files consumes no watches.
+
+### Worker lifetime
+
+Indexed searches and `sys.fs.transfer` calls with `reusable:true` share one
+guarded session per operator connection. It uses the normal resource limits,
+private namespaces, seccomp and workspace lease. Requests travel over a
+private socket pair. The worker has no user command execution interface.
+Switching branches between reusable requests, a live context search,
+`sys.mode.set`, a `sys.state.*` call or closing the connection releases the
+worker. An idle worker releases its lease after about 30 seconds. Other
+connections may see a busy workspace during that time. To release it promptly,
+make a live context request or call `sys.state.list` on the owning connection.
 
 ## Page a large text file
 
@@ -86,6 +143,11 @@ sequence. Each file is opened separately without following symlinks. A
 directory renamed during a sequence stays pinned. Repeated paths are
 processed in order. No handle survives the request.
 
+Use `reusable:true` on successive transfers to amortize session startup.
+All limits, validation and per-file commit behavior stay the same. The bus
+never automatically replays a failed write. If the connection fails, read
+back the affected paths before deciding whether to retry.
+
 Budget for the entire serialized request, including JSON escaping, the MCP
 envelope and the newline. Above 64 KiB the connection closes. Reads allow
 128 KiB total raw file content per batch with the existing 256 KiB limit on
@@ -102,6 +164,10 @@ export ACCEL=hvf QEMU="$PWD/build/qemu-small/qemu-system-aarch64"
 node tests/external_mcp/context.mjs >build/context.jsonl
 node tests/benchmarks/report.mjs build/context.jsonl
 CONTEXT_BATCHES=256 node tests/external_mcp/context.mjs >build/context-large.jsonl
+REUSE_TRANSFER=1 CONTEXT_BATCHES=256 node tests/external_mcp/context.mjs >build/context-reuse.jsonl
+node tests/external_mcp/indexed.mjs >build/indexed.jsonl
+node tests/benchmarks/report.mjs build/indexed.jsonl
+INDEX_STRESS=1 node tests/external_mcp/indexed.mjs >build/index-stress.jsonl
 ```
 
 The default test creates 1,024 synthetic 1 KiB files in a disposable branch.
@@ -113,6 +179,18 @@ branch isolation and visibility of a shell edit. The larger run uses 8,192
 files. Timings include SDK, transport and guest execution after connecting.
 `MiBps` counts original file bytes transferred or bytes scanned in the guest
 for literal search. Search throughput is distinct from MCP payload throughput.
+
+The indexed test defaults to 8,192 files. It records the first index build
+separately, then times 30 warm filename and literal lookups and 30 lookups
+after a one-file change. The last timing includes refreshing the index and
+excludes the write. The fixture repeats filler bytes and contains one
+distinctive literal. These timings depend on how many candidates survive the
+filter. The test also checks branch changes, edits by shell and MCP, renames,
+deletions, hidden files, a FIFO, symlinks and directory swaps.
+With `INDEX_STRESS=1` it replaces the synthetic source tree with a
+9,001-write burst and verifies a rebuild. On guests with at most 8,192
+watches it also checks that exhausting the watch limit fails the indexed
+request and live search still succeeds.
 
 ## Hand off a branch without sending its contents
 

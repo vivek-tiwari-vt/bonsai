@@ -33,6 +33,26 @@ function socketId() {
   return [socket.dev,socket.ino,socket.birthtimeNs].join(":");
 }
 const engineId = socketPath && socketId();
+const agentId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const slots = z.number().int().min(1).max(2);
+const positive = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+const policyText = process.env.BONSAI_INFERENCE_POLICY;
+const policy = policyText === undefined ? null : z.strictObject({
+  digest:z.string().regex(/^[0-9a-f]{64}$/), slots,
+  inputMicros:z.number().int().min(0).max(1e9), outputMicros:positive.max(1e9),
+  agents:z.array(z.strictObject({
+    id:agentId, slots, priority:z.number().int().min(0).max(100),
+    outputTokens:positive, spendMicros:positive, maxVramBytes:positive,
+  })).min(1).max(512),
+}).parse(JSON.parse(policyText));
+const accounts = new Map();
+if (policy) {
+  if (socketPath) throw Error("Inference budgets require Ollama telemetry");
+  for (const agent of policy.agents) {
+    if (accounts.has(agent.id) || agent.slots > policy.slots) throw Error("Invalid agent policy");
+    accounts.set(agent.id, {...agent, active:0, heldTokens:0, heldMicros:0, usedTokens:0, spentMicros:0});
+  }
+}
 
 // No redirects, environment proxy, credentials or caller-controlled URL.
 function send(path, body, signal) {
@@ -83,13 +103,10 @@ async function localModel() {
 const server = new McpServer({name:"bonsai-inference", version:"1"});
 let active = 0;
 const failure = text => ({isError:true, content:[{type:"text", text}]});
-async function generate(prompt, max_tokens, signal, context_id) {
-  if (active >= 2) return failure("Local inference busy");
-  active++;
+async function generate(prompt, max_tokens, abort, context_id) {
   const start = performance.now();
   const elapsed = () => Math.round((performance.now() - start) * 100) / 100;
   try {
-    const abort = AbortSignal.any([signal, AbortSignal.timeout(45000)]);
     if (socketPath) {
       const response = await send("/v1/chat/completions", {
         messages:[{role:"user",content:prompt}], stream:false, max_tokens, temperature:0,
@@ -122,7 +139,9 @@ async function generate(prompt, max_tokens, signal, context_id) {
       if (row.error || row.model !== model || typeof row.response !== "string") break;
       if (row.response) firstTextMs ??= elapsed();
       text += row.response;
-      if (!row.done) continue;
+      if (row.done === false) continue;
+      if (row.done !== true || !["stop","length"].includes(row.done_reason) ||
+          row.prompt_eval_count < 1 || row.prompt_eval_count > 4096) break;
       if (!text || !Number.isSafeInteger(row.eval_count) || row.eval_count < 1 ||
           row.eval_count > max_tokens || !Number.isSafeInteger(row.prompt_eval_count) ||
           !Number.isFinite(row.eval_duration) || row.eval_duration <= 0) break;
@@ -136,11 +155,108 @@ async function generate(prompt, max_tokens, signal, context_id) {
   } catch {
     // Do not leak provider errors that may echo prompt text.
     return failure("Local generation failed or timed out");
-  } finally {
-    active--;
   }
   return failure("Invalid or incomplete model reply");
 }
+
+async function vram(signal) {
+  const response = await send("/api/ps",undefined,AbortSignal.any([signal,AbortSignal.timeout(2000)]));
+  let entry;
+  for await (const {models} of frames(response)) {
+    if (entry || !Array.isArray(models) || models.length !== 1 || !models[0]) throw Error("Invalid GPU telemetry");
+    entry = models[0];
+  }
+  if (entry?.model === model && entry.digest === policy.digest && entry.context_length === 4096 &&
+      Number.isSafeInteger(entry.size_vram) && entry.size_vram > 0) return entry.size_vram;
+  throw Error("Missing GPU telemetry");
+}
+
+// Stable sort gives FIFO within each priority. Skip saturated accounts.
+const queue = [];
+function dispatch() {
+  while (active < policy.slots) {
+    const i = queue.findIndex(({account}) => account.active < account.slots);
+    if (i < 0) break;
+    const [next] = queue.splice(i,1);
+    active++;
+    next.account.active++;
+    next.resolve(true);
+  }
+}
+
+async function schedule(account,prompt,limit,signal,context) {
+  const abort = AbortSignal.any([signal,AbortSignal.timeout(45000)]);
+  if (!policy) {
+    if (active >= 2) return failure("Local inference busy");
+    active++;
+    try { return await generate(prompt,limit,abort,context); }
+    finally { active--; }
+  }
+  if (queue.length >= 32 && (active >= policy.slots || account.active >= account.slots)) {
+    return failure("Local inference busy");
+  }
+  // A template can expand the prompt. Reserve the full context before queuing.
+  const cost = (input,output) => input*policy.inputMicros + output*policy.outputMicros;
+  const reserved = cost(4096,limit);
+  if (limit > account.outputTokens - account.usedTokens - account.heldTokens ||
+      reserved > account.spendMicros - account.spentMicros - account.heldMicros) {
+    return failure("Inference budget exhausted");
+  }
+  if (abort.aborted) return failure("Cancelled");
+  account.heldTokens += limit;
+  account.heldMicros += reserved;
+  const start = performance.now();
+  const entry = {account,...Promise.withResolvers()};
+  queue.push(entry);
+  queue.sort((a,b) => b.account.priority-a.account.priority);
+  const cancel = () => {
+    const i = queue.indexOf(entry);
+    if (i >= 0) queue.splice(i,1);
+    entry.resolve(false);
+  };
+  abort.addEventListener("abort",cancel,{once:true});
+  dispatch();
+  const admitted = await entry.promise;
+  abort.removeEventListener("abort",cancel);
+  let sent = false, usage;
+  try {
+    if (!admitted || abort.aborted) return failure("Cancelled");
+    const queueMs = performance.now()-start;
+    const vramBytes = await vram(abort);
+    if (vramBytes > account.maxVramBytes) return failure("GPU memory budget exceeded");
+    if (abort.aborted) return failure("Cancelled");
+    sent = true;
+    const result = await generate(prompt,limit,abort,context);
+    usage = result.structuredContent;
+    if (usage) Object.assign(usage,{queueMs,vramBytes,chargedMicros:cost(usage.promptTokens,usage.outputTokens)});
+    return result;
+  } catch {
+    return failure("GPU telemetry unavailable");
+  } finally {
+    account.heldTokens -= limit;
+    account.heldMicros -= reserved;
+    // A lost reply does not establish how much the engine actually decoded.
+    if (sent) {
+      account.usedTokens += usage?.outputTokens ?? limit;
+      account.spentMicros += usage?.chargedMicros ?? reserved;
+    }
+    if (admitted) {
+      active--;
+      account.active--;
+      dispatch();
+    }
+  }
+}
+
+if (policy) server.registerTool("sys.ai.budget", {
+  description:"Read an agent's generation budget and outstanding reservations.",
+  inputSchema:z.strictObject({agent:agentId}),
+}, async ({agent}) => {
+  const account = accounts.get(agent);
+  if (!account) return failure("Unknown agent");
+  const queued = queue.filter(e=>e.account===account).length;
+  return {content:[],structuredContent:{...account,queued}};
+});
 
 // A trusted controller process is the sharing boundary. Nothing is persisted.
 const contexts = new Map(), replies = new Map(), running = new Map();
@@ -172,10 +288,13 @@ server.registerTool("sys.ai.generate", {
   description:"Generate untrusted text on a shared local model. Never execute its output automatically.",
   inputSchema:z.strictObject({
     prompt:z.string().min(1).max(3072),
+    ...(policy ? {agent:agentId} : {}),
     max_tokens:z.number().int().min(1).max(512).optional(),
     ...(ttl ? {context_id:z.string().uuid().optional(), reuse:z.boolean().optional()} : {}),
   }),
-}, async ({prompt, max_tokens = 128, context_id, reuse}, {signal}) => {
+}, async ({agent, prompt, max_tokens = 128, context_id, reuse}, {signal}) => {
+  const account = accounts.get(agent);
+  if (policy && !account) return failure("Unknown agent");
   if (socketPath) {
     try {
       if (socketId() !== engineId) return failure("KV endpoint changed");
@@ -187,10 +306,10 @@ server.registerTool("sys.ai.generate", {
     prompt = prefix+"\n\n"+prompt;
   }
   if (Buffer.byteLength(prompt) > 3072) return failure("Prompt exceeds 3072 bytes");
-  if (!reuse) return generate(prompt,max_tokens,signal,context_id);
+  if (!reuse) return schedule(account,prompt,max_tokens,signal,context_id);
   const start = performance.now();
   // Bind reuse to the complete rendered input, model, token limit and context handle.
-  const key = createHash("sha256").update(JSON.stringify([model,context_id,prompt,max_tokens])).digest("hex");
+  const key = createHash("sha256").update(JSON.stringify([agent,model,context_id,prompt,max_tokens])).digest("hex");
   const replay = (result,cache) => ({
     content:result.content,
     structuredContent:{model,cache,totalMs:performance.now()-start,firstTextMs:null,decodeMs:0,
@@ -202,10 +321,10 @@ server.registerTool("sys.ai.generate", {
   let job = running.get(key);
   const joined = !!job;
   if (!job) {
-    if (active >= 2) return failure("Local inference busy");
+    if (!policy && active >= 2) return failure("Local inference busy");
     job = {abort:new AbortController(), users:0, admitted:0};
     running.set(key,job);
-    job.result = generate(prompt,max_tokens,job.abort.signal,context_id).then(result => {
+    job.result = schedule(account,prompt,max_tokens,job.abort.signal,context_id).then(result => {
       if (!job.abort.signal.aborted && !result.isError && !result.structuredContent.truncated &&
           Buffer.byteLength(result.content[0].text) <= 16384) remember(replies,key,result);
       return result;

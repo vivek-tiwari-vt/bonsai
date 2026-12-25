@@ -83,6 +83,12 @@ try {
   assert.equal((await memory()).reserved_bytes, 0);
   assert.equal((await run({program:"/bin/false"})).exit_code, 1);
   assert.equal((await run()).memory_request_bytes, 64*mib);
+  // Stop without waiting for a cgroup or namespace PID to become visible.
+  for (let i=0;i<32;i++) {
+    const {id} = await call("sys.proc.spawn",{program:"/bin/sleep",args:["30"]});
+    assert.equal((await call("sys.proc.stop",{id})).running,false);
+  }
+  assert.equal((await memory()).active_jobs,0);
   console.log(JSON.stringify({samples, simultaneous:live.length, reclaimed:true, failureFallback:true}));
 } finally {
   await client.close();

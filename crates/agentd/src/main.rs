@@ -306,6 +306,29 @@ fn reap_until(
 }
 
 fn main() -> io::Result<()> {
+    // The supervisor gets scheduling preference. User jobs always start at
+    // normal priority or retain a lower priority chosen by the operator.
+    unsafe {
+        if libc::getpriority(libc::PRIO_PROCESS, 0) < 0
+            && libc::setpriority(libc::PRIO_PROCESS, 0, 0) != 0
+        {
+            return Err(Error::last_os_error());
+        }
+    }
+    // The read-only image shares one static ELF across three entry points.
+    // Each still executes in its own process with the caller's privileges.
+    if let Some(executable) = std::env::args_os().next() {
+        match std::path::Path::new(&executable)
+            .file_name()
+            .and_then(|s| s.to_str())
+        {
+            Some("agentctl") => return agentctl::run(),
+            Some("flight-recorder") => {
+                return ebpf_flight_recorder::run().map_err(|e| Error::other(e.to_string()));
+            }
+            _ => {}
+        }
+    }
     match std::env::args_os()
         .nth(1)
         .as_deref()

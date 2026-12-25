@@ -45,7 +45,7 @@ one completed reply. Check `truncated` before using the output.
 - Requests accept up to 3,072 UTF-8 bytes and 1–512 output tokens, default 128.
   The daemon gets a 4,096-token context request, temperature zero and one minute
   of idle retention. Custom model templates can reduce usable context.
-- At most two generations per MCP server are admitted. Additional requests
+- By default at most two generations per MCP server are admitted. Additional requests
   receive an immediate busy error. Retry with bounded backoff. Cancellation
   and the 45-second timeout abort upstream requests. Multiple controller
   processes share daemon resources and do not share an admission counter.
@@ -56,6 +56,105 @@ one completed reply. Check `truncated` before using the output.
 [Ollama local-only operation](https://docs.ollama.com/faq) ·
 [Generation API](https://docs.ollama.com/api/generate) ·
 [Qwen2.5-Coder model](https://ollama.com/library/qwen2.5-coder:0.5b)
+
+## Budget inference by agent
+
+Enable `BONSAI_INFERENCE_POLICY` on one trusted stdio controller per dedicated
+Ollama daemon. Bind each agent ID in the host supervisor. Never forward
+an agent's choice of account or give workers the controller's stdio.
+Anyone with direct access to Ollama can bypass this controller. Accounting
+is in memory for the life of this process. Restarting resets all budgets.
+
+First load the verified local model on the dedicated daemon above. Inspect
+its digest and GPU allocation. [Ollama lists loaded models and memory use.](https://docs.ollama.com/api/ps)
+
+```sh
+url="http://127.0.0.1:$BONSAI_INFERENCE_PORT"
+curl --noproxy '*' -fsS "$url/api/generate" -d \
+  '{"model":"qwen2.5-coder:0.5b","options":{"num_ctx":4096},"keep_alive":"5m","stream":false}'
+curl --noproxy '*' -fsS "$url/api/ps"
+export BONSAI_INFERENCE_POLICY='{
+  "digest":"4ff64a7f502a08b7616edb8ca0a79eb1853fc363d842b7df4b46915d11a3fb09",
+  "slots":2,"inputMicros":1,"outputMicros":2,
+  "agents":[
+    {"id":"editor","slots":1,"priority":90,"outputTokens":2048,"spendMicros":50000,"maxVramBytes":1073741824},
+    {"id":"index","slots":1,"priority":10,"outputTokens":512,"spendMicros":10000,"maxVramBytes":1073741824}
+  ]
+}'
+node tools/inference.mjs
+```
+
+Use the approved model manifest digest. Before each decode the controller
+requires exactly one loaded model with the expected tag and digest,
+4,096-token context, and a positive `size_vram` at or below that agent's
+limit. Missing telemetry, expired residency, CPU-only execution and excess
+usage block dispatch. Reload the model separately after idle eviction.
+This checks the daemon's reported allocation for the shared model. It cannot
+partition GPU memory, measure other applications, or prevent changes
+after sampling. The llama.cpp socket mode rejects this policy because it
+lacks equivalent telemetry.
+
+- Call `sys.ai.generate` with `{"agent":"editor","prompt":"Explain rename","max_tokens":32}`.
+  A policy allows 1–512 unique accounts and requires a known ID. Global
+  and per-account slots are 1–2. Up to 32 generations can wait, highest
+  priority first (0–100), FIFO at equal priority. Saturated accounts
+  are skipped. The 45-second deadline includes queueing. Running decodes
+  continue even if a higher priority request arrives.
+- Prices are local accounting units in integer millionths of a dollar per
+  token, with input from 0 to 1 billion and output from 1 to 1 billion.
+  They model cost without contacting a billing service. Each queued or
+  active request reserves its full output limit and the price of 4,096
+  input tokens plus the full output. Budget checks include concurrent
+  reservations. Set `inputMicros` to zero for output-only pricing.
+- Completed requests settle against the daemon's input and output counters.
+  Cancellation before dispatch or a failed GPU check releases the reservation.
+  A lost, malformed or cancelled reply after dispatch charges the maximum.
+  Exact reply reuse stays within one account. Joined calls and hits incur
+  no additional charge. Prefix handles remain shared within the controller.
+- Call `sys.ai.budget` with `{"agent":"editor"}` to see policy, `active`,
+  `queued`, `heldTokens`, `heldMicros`, `usedTokens` and `spentMicros`.
+  Fresh completions include `vramBytes`, `chargedMicros` and `queueMs`.
+  `totalMs` measures generation only and excludes admission checks.
+
+### Return CPU capacity while waiting
+
+Use [generateForJob](../tools/inference-job.mjs) with two connected MCP
+SDK clients and the current job ID and PID from `sys.proc.inspect`.
+Start the job unlocked with `cpu_reserve_millicores` enabled and choose
+an idle timeout that covers the request. [Scheduling](scheduling.md)
+describes reservations and borrowing.
+
+```js
+import { generateForJob } from "./tools/inference-job.mjs";
+const result = await generateForJob(guestClient, job, inferenceClient,
+  {agent:"editor",prompt:"Explain rename",max_tokens:32}, abortSignal);
+```
+
+The helper enters `sys.proc.wait_model` before queueing, pins the job to
+its CPU reservation and clears the wait in `finally`, including on error
+or cancellation. A failed entry prevents generation. A failed resume throws.
+The guest wait expires after 60 seconds if the host disappears. Clearing
+the wait restores eligibility for CPU borrowing. It does not wake a frozen
+job or extend its idle lease. Use one outstanding call per job.
+
+### Verification on Apple M2
+
+`make verify-inference` runs offline fixtures for priority, quotas,
+cancellation, missing telemetry, overload and recovery. For a live run,
+preload the model as above and run `node tests/inference/budget-live.mjs`.
+It starts a fresh controller with its own test policy. Add
+`BONSAI_TEST_GUEST=1 ACCEL=hvf` on a Mac with a built guest for the wait check.
+
+[Four runs](benchmarks/v8/inference.jsonl) on an 8 GiB M2 used preloaded
+Qwen2.5-Coder 0.5B, Ollama 0.20.2 Metal and two agents with one slot each.
+All 128 requests returned 12 tokens each. Per-account token and spend totals
+matched all replies. The controller refused all four over-limit probes against
+805,522,944 bytes of reported GPU allocation. Thirty-two simultaneous requests
+completed in 4.575–8.199 seconds per batch (median 5.583). Aggregate throughput
+ranged from 46.83 to 83.94 output tokens/s. The separate disposable
+single-vCPU 128 MiB ARM guest reported a 20-millicore reservation during a
+7-token generation and cleared the wait afterward. The batch timings exclude
+daemon startup, model loading and the guest check.
 
 ## Share non-sensitive context and replies
 

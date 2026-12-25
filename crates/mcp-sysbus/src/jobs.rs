@@ -3,6 +3,7 @@ mod breaker;
 mod memory;
 mod pid;
 mod resources;
+mod scheduler;
 use crate::{Result, number, optional, required};
 use breaker::{Breaker, Stream};
 use memory::{Budget, Profile};
@@ -11,6 +12,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Error, Read};
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixDatagram;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -21,22 +23,55 @@ use std::time::{Duration, Instant};
 const CAP: usize = 8192;
 type Output = Arc<Mutex<Stream>>;
 
-fn drain(mut pipe: impl Read + Send + 'static, repeat: u64) -> (Output, thread::JoinHandle<()>) {
+fn exit_event(child: &Child) -> Option<OwnedFd> {
+    #[cfg(target_os = "linux")]
+    // SAFETY: The registry still owns this unreaped child. pidfd_open returns
+    // a new close-on-exec descriptor or a negative error on older kernels.
+    unsafe {
+        use std::os::fd::FromRawFd;
+        let fd = libc::syscall(libc::SYS_pidfd_open, child.id(), 0);
+        (fd >= 0).then(|| OwnedFd::from_raw_fd(fd as _))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = child;
+        None
+    }
+}
+
+fn wait_for_exit(event: &OwnedFd) -> bool {
+    let mut watch = libc::pollfd {
+        fd: event.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: One valid pollfd. Check breakers and refresh the lease at
+    // least twice per minimum 50 ms idle window, even on long commands.
+    unsafe { libc::poll(&mut watch, 1, 20) >= 0 }
+}
+
+fn drain(repeat: u64) -> Result<(Stdio, Output, thread::JoinHandle<()>)> {
+    let (mut pipe, writer) = std::io::pipe()?;
     let output = Output::default();
     let copy = output.clone();
-    let handle = thread::spawn(move || {
-        let mut data = [0; 4096];
-        while let Ok(n) = pipe.read(&mut data) {
-            if n == 0 {
-                break;
+    let handle = thread::Builder::new()
+        .stack_size(64 * 1024)
+        .spawn(move || {
+            let mut data = [0; 4096];
+            while let Ok(n) = pipe.read(&mut data) {
+                if n == 0 {
+                    break;
+                }
+                copy.lock().unwrap().push(&data[..n], repeat);
             }
-            copy.lock().unwrap().push(&data[..n], repeat);
-        }
-    });
-    (output, handle)
+        })?;
+    Ok((writer.into(), output, handle))
 }
 
 struct Job {
+    // A synchronous caller can be asleep when another client reaps this job.
+    // Keep its result available across registry unlocks until the caller returns.
+    retained: Arc<()>,
     breaker: Breaker,
     child: Child,
     leader: Option<u32>,
@@ -127,13 +162,16 @@ impl Job {
         }
         fields
     }
+}
 
+impl Jobs {
     fn start(
+        &mut self,
         args: &Value,
         idle: Duration,
         budget: Budget,
         mut profile: Option<Profile>,
-    ) -> Result<Self> {
+    ) -> Result<Job> {
         let mut cmd = Command::new("/sbin/agentd");
         cmd.arg("run");
         if let Some(id) = optional(args, "branch")? {
@@ -160,6 +198,7 @@ impl Job {
             }
         }
         cmd.env_clear();
+        crate::shared::attach(&mut cmd, args)?;
         let resources = Resources::new(args)?;
         resources.configure(&mut cmd);
         if let Some(p) = &mut profile {
@@ -171,26 +210,30 @@ impl Job {
         } else {
             cmd.stdin(Stdio::null());
         }
-        let child = cmd
-            .env("AGENT_MEMORY_BYTES", budget.limit.to_string())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let mut job = Self::track(child, idle, budget, resources, Breaker::new(args));
+        cmd.env("AGENT_MEMORY_BYTES", budget.limit.to_string());
+        // Invalid requests must not take borrowed CPU away from running jobs.
+        self.admit_cpu(resources.effective, resources.reserve > 0)?;
+        let mut job = Job::track(cmd, idle, budget, resources, Breaker::new(args))?;
         job.profile = profile;
         Ok(job)
     }
+}
 
+impl Job {
     fn track(
-        mut child: Child,
+        mut cmd: Command,
         idle: Duration,
         budget: Budget,
         resources: Resources,
         breaker: Breaker,
-    ) -> Self {
-        let (output, a) = drain(child.stdout.take().unwrap(), breaker.repeat);
-        let (error, b) = drain(child.stderr.take().unwrap(), breaker.repeat);
-        Self {
+    ) -> Result<Self> {
+        // Allocate both readers before spawning. A thread or descriptor limit
+        // must never leave a live process outside the registry.
+        let (stdout, output, a) = drain(breaker.repeat)?;
+        let (stderr, error, b) = drain(breaker.repeat)?;
+        let child = cmd.stdout(stdout).stderr(stderr).spawn()?;
+        Ok(Self {
+            retained: Arc::new(()),
             breaker,
             child,
             leader: None,
@@ -205,18 +248,33 @@ impl Job {
             status: None,
             frozen: false,
             freeze_error: None,
-        }
+        })
     }
 }
 
 pub struct Jobs {
     jobs: BTreeMap<u64, Job>,
+    pool: u64,
     next: u64,
     active_limit: usize,
     retained_limit: usize,
 }
 
 pub type Registry = Arc<Mutex<Jobs>>;
+
+impl Jobs {
+    fn eviction(&self) -> Result<Option<u64>> {
+        if self.jobs.len() < self.retained_limit {
+            return Ok(None);
+        }
+        self.jobs
+            .iter()
+            .find_map(|(&id, job)| {
+                (job.status.is_some() && Arc::strong_count(&job.retained) == 1).then_some(Some(id))
+            })
+            .ok_or_else(|| Error::other("job results pending, retry after collection"))
+    }
+}
 
 pub fn registry(setting: Option<&str>) -> Result<Registry> {
     let mut limits = libc::rlimit {
@@ -235,11 +293,11 @@ fn registry_with_limit(setting: Option<&str>, descriptors: libc::rlim_t) -> Resu
         .unwrap_or("8")
         .parse::<usize>()
         .ok()
-        .filter(|n| (1..=128).contains(n))
-        .ok_or_else(|| Error::other("BONSAI_MAX_JOBS must be between 1 and 128"))?;
-    // Two read pipes and an optional telemetry socket per job, plus listener, eight clients, ephemeral
-    // spawn pipes and workspace/metrics reads. Don't raise inherited limits.
-    let needed = 3 * active_limit + 64;
+        .filter(|n| (1..=512).contains(n))
+        .ok_or_else(|| Error::other("BONSAI_MAX_JOBS must be between 1 and 512"))?;
+    // Two readers and optional telemetry per job, 8 shared descriptors per
+    // client, plus the listener, clients, spawn and workspace reads.
+    let needed = 3 * active_limit + 128;
     if descriptors < needed as libc::rlim_t {
         return Err(Error::other(format!(
             "BONSAI_MAX_JOBS={active_limit} requires at least {needed} file descriptors"
@@ -247,9 +305,10 @@ fn registry_with_limit(setting: Option<&str>, descriptors: libc::rlim_t) -> Resu
     }
     Ok(Arc::new(Mutex::new(Jobs {
         jobs: BTreeMap::new(),
+        pool: 0,
         next: 0,
         active_limit,
-        retained_limit: (active_limit * 4).min(128),
+        retained_limit: (active_limit * 4).min(128).max(active_limit),
     })))
 }
 
@@ -259,14 +318,10 @@ fn full_registry_reaps_completed_jobs() {
     use std::io::Write;
     let registry = registry(Some("128")).unwrap();
     for id in 1..=128 {
-        let child = Command::new("/bin/cat")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut cmd = Command::new("/bin/cat");
+        cmd.stdin(Stdio::piped());
         let mut job = Job::track(
-            child,
+            cmd,
             Duration::from_secs(60),
             Budget {
                 request: 8 * memory::MIB,
@@ -274,7 +329,8 @@ fn full_registry_reaps_completed_jobs() {
             },
             Resources::new(&Value::Null).unwrap(),
             Breaker::new(&Value::Null),
-        );
+        )
+        .unwrap();
         writeln!(job.child.stdin.as_mut().unwrap(), "{id}").unwrap();
         registry.lock().unwrap().jobs.insert(id, job);
     }
@@ -301,6 +357,10 @@ fn full_registry_reaps_completed_jobs() {
         assert!(job.readers.is_empty());
         assert_eq!(job.summary(*id)["stdout"], format!("{id}\n"));
     }
+    let awaiting = jobs.jobs[&1].retained.clone();
+    assert_eq!(jobs.eviction().unwrap(), Some(2));
+    drop(awaiting);
+    assert_eq!(jobs.eviction().unwrap(), Some(1));
 }
 
 #[test]
@@ -310,32 +370,43 @@ fn job_limits_are_bounded() {
         (Some("1"), 1, 4),
         (Some("100"), 100, 128),
         (Some("128"), 128, 128),
+        (Some("512"), 512, 512),
     ] {
-        let registry = registry_with_limit(value, 448).unwrap();
+        let registry = registry_with_limit(value, 1664).unwrap();
         let jobs = registry.lock().unwrap();
         assert_eq!(jobs.active_limit, active);
         assert_eq!(jobs.retained_limit, retained);
     }
-    assert!(registry_with_limit(Some("128"), 447).is_err());
-    for invalid in ["", "0", "-1", "1.5", "129", "unlimited"] {
-        assert!(registry_with_limit(Some(invalid), 320).is_err());
+    assert!(registry_with_limit(Some("128"), 511).is_err());
+    assert!(registry_with_limit(Some("512"), 1663).is_err());
+    for invalid in ["", "0", "-1", "1.5", "513", "unlimited"] {
+        assert!(registry_with_limit(Some(invalid), 2000).is_err());
     }
 }
 
 pub fn start_monitor(jobs: &Registry) {
     let tracker = jobs.clone();
     thread::spawn(move || {
+        let mut next = Instant::now();
         loop {
             thread::sleep(Duration::from_millis(25));
+            let mut jobs = tracker.lock().unwrap();
             let now = Instant::now();
-            for job in tracker.lock().unwrap().jobs.values_mut() {
+            for job in jobs.jobs.values_mut() {
                 job.monitor(now);
+            }
+            if now >= next {
+                jobs.tick(now);
+                next = now + scheduler::INTERVAL;
             }
         }
     });
 }
 
 pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
+    if name == "sys.proc.rebalance" {
+        return registry.lock().unwrap().rebalance(args);
+    }
     if name == "sys.proc.list" {
         let mut jobs = registry.lock().unwrap();
         let mut live = Vec::new();
@@ -371,20 +442,20 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
         }
         let profile = jobs.profile(args)?;
         let budget = jobs.memory()?.admit(args, profile.as_ref())?;
-        let job = Job::start(args, Duration::from_millis(ms), budget, profile)?;
-        if jobs.jobs.len() >= jobs.retained_limit {
-            if let Some(id) = jobs
-                .jobs
-                .iter()
-                .find(|(_, j)| j.status.is_some())
-                .map(|(id, _)| *id)
-            {
-                jobs.jobs.remove(&id);
-            }
+        let evict = jobs.eviction()?;
+        let job = jobs.start(args, Duration::from_millis(ms), budget, profile)?;
+        if let Some(id) = evict {
+            jobs.jobs.remove(&id);
         }
         jobs.next += 1;
         let id = jobs.next;
         let answer = (!synchronous).then(|| job.summary(id));
+        let _retained = synchronous.then(|| job.retained.clone());
+        let event = if synchronous {
+            exit_event(&job.child)
+        } else {
+            None
+        };
         jobs.jobs.insert(id, job);
         drop(jobs);
         if let Some(answer) = answer {
@@ -393,8 +464,10 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
         let start = Instant::now();
         let mut delay = Duration::from_micros(200);
         loop {
-            thread::sleep(delay);
-            delay = (delay * 2).min(Duration::from_millis(5));
+            if !event.as_ref().is_some_and(wait_for_exit) {
+                thread::sleep(delay);
+                delay = (delay * 2).min(Duration::from_millis(5));
+            }
             let mut jobs = registry.lock().unwrap();
             let job = jobs
                 .jobs
@@ -412,7 +485,7 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
     }
     let id = number(args, "id", 0)?;
     let mut jobs = registry.lock().unwrap();
-    let job = jobs
+    let mut job = jobs
         .jobs
         .get_mut(&id)
         .ok_or_else(|| Error::other("unknown job"))?;
@@ -424,7 +497,11 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
             return Err(Error::other("job has exited"));
         }
         match name {
-            "sys.proc.resources" => job.resources.change(&group, args)?,
+            "sys.proc.resources" => {
+                jobs.change(id, &group, args)?;
+                job = jobs.jobs.get_mut(&id).unwrap();
+            }
+            "sys.proc.wait_model" => job.resources.wait_model(&group, args)?,
             "sys.proc.wake" | "sys.proc.freeze" => {
                 let freeze = name.ends_with(".freeze");
                 let tripped = job.breaker.reason.is_some();
@@ -444,14 +521,22 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
                 job.freeze_error = None;
             }
             "sys.proc.stop" => {
-                fs::write(group.join("cgroup.kill"), "1")?;
-                // agentd still owns the workspace lease until it reaps its child.
+                // A newly spawned agentd can still be creating the cgroup, or
+                // moving its first task into it. Killing an empty cgroup succeeds.
+                // Retry until the same unreaped supervisor releases its lease.
+                let kill = group.join("cgroup.kill");
+                let _retained = job.retained.clone();
                 let start = Instant::now();
-                drop(jobs);
                 loop {
+                    if let Err(error) = fs::write(&kill, "1")
+                        && error.kind() != std::io::ErrorKind::NotFound
+                    {
+                        return Err(error);
+                    }
+                    drop(jobs);
                     thread::sleep(Duration::from_millis(1));
-                    let mut jobs = registry.lock().unwrap();
-                    let job = jobs
+                    jobs = registry.lock().unwrap();
+                    job = jobs
                         .jobs
                         .get_mut(&id)
                         .ok_or_else(|| Error::other("expired job"))?;
@@ -468,7 +553,10 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
         }
     }
     let mut summary = job.summary(id);
-    if matches!(name, "sys.proc.inspect" | "sys.proc.resources") {
+    if matches!(
+        name,
+        "sys.proc.inspect" | "sys.proc.resources" | "sys.proc.wait_model"
+    ) {
         summary["pid"] = json!(job.pid());
     }
     if let Some(us) = elapsed {

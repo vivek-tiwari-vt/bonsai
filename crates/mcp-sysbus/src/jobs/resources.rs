@@ -1,16 +1,23 @@
 //! Policy for one supervised process tree. Only the trusted registry writes it.
-use super::{Job, pid};
+use super::{Job, Jobs, pid};
 use crate::{Result, number};
 use serde_json::{Value, json};
 use std::io::Error;
 use std::path::Path;
+use std::time::{Duration, Instant};
 use std::{fs, thread};
 
+#[derive(Clone, Copy)]
 pub(super) struct Resources {
-    cpu: u64,
-    weight: u64,
+    pub(super) cpu: u64,
+    pub(super) weight: u64,
     tasks: u64,
     locked: bool,
+    pub(super) reserve: u64,
+    pub(super) effective: u64,
+    pub(super) sample: Option<(Instant, u64)>,
+    pub(super) busy_until: Option<Instant>,
+    wait_until: Option<Instant>,
 }
 
 impl Resources {
@@ -24,25 +31,50 @@ impl Resources {
     }
 
     pub(super) fn new(args: &Value) -> Result<Self> {
+        let cpu = Self::cpu(args)?;
+        let reserve = number(args, "cpu_reserve_millicores", 0)?;
+        let locked = args["resources_locked"] == true;
+        if reserve > cpu || (reserve > 0 && locked) {
+            return Err(Error::other(
+                "CPU reservation requires an unlocked job and cannot exceed ceiling",
+            ));
+        }
         Ok(Self {
-            cpu: Self::cpu(args)?,
+            cpu,
             weight: number(args, "cpu_weight", 100)?,
             tasks: number(args, "pids_limit", 64)?,
-            locked: args["resources_locked"] == true,
+            locked,
+            reserve,
+            effective: if reserve == 0 { cpu } else { reserve },
+            sample: None,
+            busy_until: None,
+            wait_until: None,
         })
     }
 
     pub(super) fn configure(&self, cmd: &mut std::process::Command) {
         // cpu.max uses microseconds in a 100 ms period. agentd applies all
         // limits before moving the launcher into the session and executing it.
-        cmd.env("AGENT_CPU_US", (self.cpu * 100).to_string())
+        cmd.env("AGENT_CPU_US", (self.effective * 100).to_string())
             .env("AGENT_PIDS", self.tasks.to_string());
         if self.weight != 100 {
             cmd.env("AGENT_CPU_WEIGHT", self.weight.to_string());
         }
     }
 
-    pub(super) fn change(&mut self, group: &Path, args: &Value) -> Result<()> {
+    pub(super) fn quota(&mut self, group: &Path, target: u64) -> Result<()> {
+        if self.effective != target {
+            fs::write(group.join("cpu.max"), format!("{} 100000", target * 100))?;
+            self.effective = target;
+        }
+        Ok(())
+    }
+
+    pub(super) fn waiting(&self, now: Instant) -> bool {
+        self.wait_until.is_some_and(|deadline| now < deadline)
+    }
+
+    fn check(&self, group: &Path, args: &Value) -> Result<()> {
         if self.locked {
             return Err(Error::other("job resources locked until exit"));
         }
@@ -54,36 +86,86 @@ impl Resources {
         if u64::from(pid::leader(group)?) != number(args, "pid", 0)? {
             return Err(Error::other("PID does not match job"));
         }
+        Ok(())
+    }
+
+    pub(super) fn wait_model(&mut self, group: &Path, args: &Value) -> Result<()> {
+        self.check(group, args)?;
+        if self.reserve == 0 {
+            return Err(Error::other("model wait requires a CPU reservation"));
+        }
+        let ms = number(args, "wait_ms", 0)?;
+        if ms == 0 {
+            self.wait_until = None;
+        } else {
+            if self.waiting(Instant::now()) {
+                return Err(Error::other("model wait already active"));
+            }
+            self.quota(group, self.reserve)?;
+            self.wait_until = Some(Instant::now() + Duration::from_millis(ms));
+        }
+        Ok(())
+    }
+}
+
+impl Jobs {
+    pub(super) fn change(&mut self, id: u64, group: &Path, args: &Value) -> Result<()> {
+        let mut policy = self.jobs[&id].resources;
+        policy.check(group, args)?;
         let lock = args["resources_locked"] == true;
+        if lock && policy.reserve > 0 {
+            return Err(Error::other("cannot lock adaptive job"));
+        }
         // One cgroup write per change so a failed second write cannot leave a
         // partial policy. Commit the record and optional lock only on success.
         match (args.get("cpu_millicores"), args.get("cpu_weight")) {
             (Some(_), None) => {
-                let cpu = Self::cpu(args)?;
-                fs::write(group.join("cpu.max"), format!("{} 100000", cpu * 100))?;
-                self.cpu = cpu;
+                let cpu = Resources::cpu(args)?;
+                if cpu < policy.reserve {
+                    return Err(Error::other("CPU ceiling below reservation"));
+                }
+                if policy.reserve == 0 && cpu > policy.cpu {
+                    self.admit_cpu(cpu - policy.cpu, false)?;
+                }
+                policy.quota(
+                    group,
+                    if policy.reserve == 0 {
+                        cpu
+                    } else {
+                        cpu.min(policy.effective)
+                    },
+                )?;
+                policy.cpu = cpu;
             }
             (None, Some(_)) => {
                 let weight = number(args, "cpu_weight", 100)?;
                 fs::write(group.join("cpu.weight"), weight.to_string())?;
-                self.weight = weight;
+                policy.weight = weight;
             }
             (None, None) if lock => {}
             _ => return Err(Error::other("set one CPU field or lock the job")),
         }
-        self.locked = lock;
+        policy.locked = lock;
+        self.jobs.get_mut(&id).unwrap().resources = policy;
         Ok(())
     }
 }
 
 impl Job {
     pub(super) fn limits(&self, id: u64) -> Value {
-        json!({
+        let mut fields = json!({
             "id":id, "cpu_millicores":self.resources.cpu,
             "cpu_weight":self.resources.weight, "pids_limit":self.resources.tasks,
             "resources_locked":self.resources.locked,
             "memory_request_bytes":self.budget.request, "memory_limit_bytes":self.budget.limit,
-        })
+        });
+        if self.resources.reserve > 0 {
+            fields["cpu_reserve_millicores"] = json!(self.resources.reserve);
+            fields["cpu_effective_millicores"] = json!(self.resources.effective);
+            fields["waiting_model"] =
+                json!(self.status.is_none() && self.resources.waiting(Instant::now()));
+        }
+        fields
     }
 
     pub(super) fn pid(&mut self) -> Option<u32> {

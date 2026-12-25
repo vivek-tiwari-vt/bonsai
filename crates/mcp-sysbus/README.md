@@ -38,12 +38,14 @@ arguments return protocol errors. A failed command returns a tool result with
 - `sys.state.checkpoint`, `branch`, `diff`, `commit`, `discard` and `rollback`
   use the same publication and lease checks as `agentctl`. Finish all active
   and frozen jobs before changing branch metadata.
+- [Shared context](../../docs/sharing.md) uses `sys.mem.publish` to create a sealed file and `sys.mem.release` to end future grants. Pass `shared_id` only to approved jobs.
+- [Adaptive CPU quotas](../../docs/scheduler.md) use `cpu_reserve_millicores` at launch, `sys.proc.rebalance` for the pool and `sys.proc.wait_model` for inference waits.
 - `sys.proc.run` waits up to five seconds. Longer jobs continue as services.
   `sys.proc.spawn` starts a background job immediately. Pass an absolute guest
   program path and an argument array. The default is eight active jobs.
-  Set `BONSAI_MAX_JOBS` to 1–128 at bus startup to change this limit.
+  Set `BONSAI_MAX_JOBS` to 1–512 at bus startup to change this limit.
   The registry retains up to four times this many jobs including completed
-  ones, capped at 128 total. The oldest finished job is evicted first.
+  ones, capped at 128 total for smaller pools or the active limit for larger pools. The oldest finished job is evicted first.
   Each active job consumes guest memory and process slots. Size the guest
   for the workload before raising the limit.
   Calls on one connection run sequentially. Use separate connections

@@ -1,5 +1,6 @@
 //! Root control plane. Newline-delimited JSON-RPC over a Unix socket or stdio relay.
 mod jobs;
+mod shared;
 mod tools;
 use serde_json::{Value, json};
 use std::fs;
@@ -205,7 +206,32 @@ fn bind_ready(path: &Path) -> Result<UnixListener> {
 }
 
 fn serve(path: &Path) -> Result<()> {
-    let jobs = jobs::registry(std::env::var("BONSAI_MAX_JOBS").ok().as_deref())?;
+    let setting = std::env::var("BONSAI_MAX_JOBS").ok();
+    if let Some(count) = setting
+        .as_ref()
+        .and_then(|s| s.parse::<u64>().ok())
+        .filter(|n| (299..=512).contains(n))
+    {
+        let mut limits = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        // SAFETY: Before accepting requests, raise the bus soft limit only for an
+        // explicitly large pool. The registry checks it against the hard limit.
+        unsafe {
+            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limits) != 0 {
+                return Err(Error::last_os_error());
+            }
+            let needed = 3 * count + 128;
+            if limits.rlim_cur < needed && needed <= limits.rlim_max {
+                limits.rlim_cur = needed;
+                if libc::setrlimit(libc::RLIMIT_NOFILE, &limits) != 0 {
+                    return Err(Error::last_os_error());
+                }
+            }
+        }
+    }
+    let jobs = jobs::registry(setting.as_deref())?;
     // Create the socket private from the first instant, before any client threads exist.
     let mask = unsafe { libc::umask(0o077) };
     let listener = bind_ready(path);
@@ -242,6 +268,13 @@ fn relay(path: &Path) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    // Keep the control plane responsive when runnable sessions outnumber
+    // vCPUs. This is best effort and agentd resets priority before each job.
+    unsafe {
+        if libc::geteuid() == 0 {
+            libc::setpriority(libc::PRIO_PROCESS, 0, -18);
+        }
+    }
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let words = args.iter().map(String::as_str).collect::<Vec<_>>();
     match words.as_slice() {

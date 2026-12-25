@@ -63,9 +63,10 @@ const workloads = {
   python: i => ({program: "/usr/bin/python3", args: ["-c", python, String(i)]}),
 };
 async function batch(kind, count, round) {
-  assert(Number.isInteger(count) && count >= 1 && count <= 128);
+  assert(Number.isInteger(count) && count >= 1 && count <= 512);
+  const capacity = Math.max(128,count);
   const {client, transport, call} = guest({
-    GUEST_RAM: ram, VCPUS: cpus, MAX_JOBS: "128",
+    GUEST_RAM: ram, VCPUS: cpus, MAX_JOBS: String(capacity),
     ROOTFS_IMAGE: kind === "codex" ? "build/harness/codex.squashfs" : kind === "shell" ? "build/rootfs.squashfs" : "build/developer.squashfs",
   });
   const row = {kind, count, round, ram, cpus};
@@ -76,12 +77,20 @@ async function batch(kind, count, round) {
     const {snapshot} = await call("sys.state.checkpoint", {label:"stress"});
     if (process.env.PRESSURE_TIMING) row.startedAt = Date.now();
     const start = performance.now();
-    const {branches} = await call("sys.state.branch", {snapshot, count});
+    const branches = [];
+    while (branches.length < count) {
+      branches.push(...(await call("sys.state.branch", {snapshot,count:Math.min(count-branches.length,128)})).branches);
+    }
     row.branchMs = performance.now() - start;
     assert.equal(new Set(branches).size, count);
     const jobs = [];
     for (const [i, branch] of branches.entries()) {
-      const {id} = await call("sys.proc.spawn", {branch, idle_ms:60000, ...workloads[kind](i)});
+      const worker = workloads[kind](i);
+      if (kind === "shell" && count > 128) {
+        worker.memory_request_bytes = 2*1024**2;
+        worker.memory_limit_bytes = 8*1024**2;
+      }
+      const {id} = await call("sys.proc.spawn", {branch, idle_ms:60000, ...worker});
       jobs.push({id});
     }
     async function barrier(done) {
@@ -106,10 +115,10 @@ async function batch(kind, count, round) {
     assert(active.every(j => Number.isInteger(j.cgroup) && j.frozen === false));
     assert.equal(new Set(active.map(j => j.cgroup)).size, count);
     row.readyBytes = await used();
-    if (count === 128) {
+    if (count === capacity) {
       const extra = await client.callTool({name:"sys.proc.spawn", arguments:{program:"/bin/true"}});
       assert(extra.isError && extra.content[0].text.includes("too many active"));
-      row.job129Rejected = true;
+      row["job"+(count+1)+"Rejected"] = true;
       const listStart = performance.now();
       const {jobs:live} = await call("sys.proc.list");
       row.listMs = performance.now() - listStart;

@@ -7,10 +7,10 @@ for dir in bin sbin usr/bin usr/sbin etc dev proc sys run tmp base lib/agentos d
     mkdir -p "$root/$dir"
 done
 install -m 755 "$GUEST_BIN/agentd" "$root/sbin/agentd"
-install -m 755 "$GUEST_BIN/agentctl" "$root/bin/agentctl"
+ln "$root/sbin/agentd" "$root/bin/agentctl"
 install -m 755 "$GUEST_BIN/mcp-sysbus" "$root/bin/mcp-sysbus"
 install -m 755 rootfs/desktop/mode.sh "$root/sbin/desktop-mode"
-install -m 755 "$GUEST_BIN/ebpf-flight-recorder" "$root/sbin/flight-recorder"
+ln "$root/sbin/agentd" "$root/sbin/flight-recorder"
 install -m 644 "$CARGO_TARGET_DIR/bpfel-unknown-none/release/ebpf-probes" "$root/lib/agentos/probes"
 ln -s /run/agentos/current "$root/workspace"
 install -m 755 /bin/busybox.static "$root/bin/busybox"
