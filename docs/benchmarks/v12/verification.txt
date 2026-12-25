@@ -1,0 +1,71 @@
+Bonsai v12 checks on 2026-12-25
+
+Apple M2, 8 GiB, macOS 27.2.1, Node 26.12.1. QEMU 11.2.0 with HVF.
+Linux 6.12.123 ARM64. Guest ffd4f8a, direct launcher 2ba4d1b.
+No live developer accounts or paid cloud compute were used.
+
+PASS  Rebuilt the headless root, developer and high-capacity guests,
+      offline Codex image, direct ARM kernel, launcher and native test tool.
+      Reused the regular ARM and workstation kernels and desktop image.
+PASS  make check verify verify-http verify-attachments verify-compact
+      verify-cache verify-skills verify-claude verify-oci verify-workstation
+      verify-calibration with ACCEL=hvf and prebuilt images. The installed
+      QEMU verification reached the shell in 42.985 ms.
+      Includes static linkage, memory admission, limits, job isolation,
+      seccomp, grants, filesystem controls, HTTP policy, audit, transfers,
+      search, MCP transports, persistent workspace, branching, isolated
+      desktop programs, desktop detach and local inference fixtures.
+WARN  Glycin reported unavailable Bubblewrap sandboxing despite passing
+      image-helper and catalog checks. Use trusted content and separate
+      VMs for unrelated trust domains. The desktop shares a kernel and
+      Wayland compositor. Windows x86 compatibility remains out of scope.
+PASS  tests/boot_bench/stage.mjs checked independent copy destinations,
+      file contents, modes and signatures, collisions and symlink rejection.
+      tests/boot_bench/hvf.mjs checked invalid images, time, serial and EOF.
+PASS  72 workload batches, 3 capacity batches, 12 extra offline Codex
+      shutdown batches, no recorded event loss. Limited to model-free RPCs.
+      Four alternating paired blocks ran 2,048 commands and 2,048 verified
+      small write/read pairs per guest image using the same kernel.
+PASS  Final run with 41 Rust tests on Linux including the explicitly selected ignored
+      full-registry test. TCG smoke, emulated ARM Firecracker isolation and
+      rewind, 150 codec launches, 128 offline Qwen requests and CPU recovery.
+PASS  Repeated make verify-external-mcp after adding background priority.
+      Rejected invalid modes in the bridge and both pressure launchers.
+      Three extra installed QEMU launches and 32-worker Python and Node
+      batches exercised the mixed background client path.
+PASS  Late notification fixture. The shell result remains visible, but the
+      full launch now fails the standalone runner and report. The original
+      ordinary-copy series had status 0 for shell readiness and one total
+      miss. Report replay returns 1 for that series and 0 for images.jsonl.
+FAIL  Unprepared launches were not consistently below 100 ms. Keep every
+      attempt. See targets.txt for both clocks and all open SDK deadlines.
+PASS  Verified three runner rejections before build, see preflight.txt.
+      The standard public GitHub-hosted x86_64 jobs used hardware-backed
+      nested KVM with CPU checks in the runner, container and diagnostic
+      guest. These reports cannot establish physical host patch levels.
+PASS  ffd4f8a, run 51836352079. Isolation, rewind, 400 cold commands,
+      80 restore commands and all 120 RAM-root checks passed.
+FAIL  0/400 cold VMs under 100 ms on that runner. The workflow exited 1.
+BLOCKED  Dedicated bare-metal KVM remains unmeasured. Neither the local
+      machine nor its ordinary Linux VM provides /dev/kvm. No paid machine was
+      provisioned.
+PASS  Final make verify-kvm-runner ran three tests. Rust formatting passed.
+      Clippy finished with three existing collapsible-if style warnings
+      in cow-branch and mcp-sysbus. The new test-only needless borrow was fixed.
+PASS  1,700 primary ARM launches plus five rebuilt-binary trials.
+      All 14 loaded series recorded CPU progress for all 128 workers.
+      The 3 additional mixed-workload launches are excluded from this count.
+PASS  Negative replay rejected 14 evidence mutations, including missing
+      rounds, mislabeled QoS, missing CPU checks, an unsafe container,
+      unexpected RAM flags or incomplete RAM-root verification.
+      The v11 checker reproduced the published output byte for byte.
+PASS  01a1b3d, run 51837605632. Host, container and guest CPU checks,
+      isolation, rewind, 500 cold commands, 100 restored commands and
+      120 RAM-root verifications passed. The core reservation left CPUs
+      1 and 3 for 128 active workers. The slowest worker got 250 ms of CPU.
+FAIL  0/500 cold VMs under 100 ms including the additional core-pressure run.
+      Strict replay exits 1. See targets-core.txt for each timing gate.
+PASS  Sixteen negative checks with the second hardware trace, including
+      overlapping worker/foreground CPUs and removal of the core series.
+      Five CPU placement fixtures covered split lists, full-core exclusion,
+      single-thread cores, missing topology and insufficient separate CPUs.

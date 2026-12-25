@@ -4,7 +4,7 @@ Bonsai runs agent commands in disposable Linux workspaces. A static Rust init bo
 
 **Experimental software. Use a disposable VM with trusted operators.** Both the serial console and the MCP bridge grant operator control. The ARM launchers omit the network adapter. The x86 QEMU adapter is disconnected. No host directory is mounted in the guest. Workspaces and checkpoints vanish at power-off unless you attach a private workspace disk. Use a separate VM for each trust domain. The developer tools, model data, desktop and test harness are optional.
 
-[Benchmarks and methodology](docs/benchmarks/v11/README.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
+[Benchmarks and methodology](docs/benchmarks/v12/README.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
 
 ## Work with multiple agents
 

@@ -1,0 +1,89 @@
+2.78 2.63 1.36 1/308 15
+Filesystem     Type    1K-blocks     Used Available Use% Mounted on
+overlay        overlay 151263856 60374652  90872820  40% /
+{"test":"firecracker-cold","passed":0,"total":100,"diskMs":[0.732,0.836,0.955],"apiMs":[2.307,2.567,3.805],"startAckMs":[11.587,13.551,17.924],"initMarkerMs":[104.134,106.777,118.105],"mcpMs":[115.059,117.779,127.924],"shellMs":[118.632,121.303,131.43],"commandMs":[125.902,128.651,138.861],"snapshotMs":[99.841,99.841,99.841],"memoryBytes":[134217728,134217728,134217728]}
+{"test":"firecracker-restore","passed":20,"total":20,"apiMs":[2.972,3.348,3.541],"loadedMs":[7.616,8.589,8.642],"promptMs":[17.622,18.534,18.71],"commandMs":[48.469,50.1,50.864]}
+{"test":"firecracker-cold fresh-vmm-and-root","passed":0,"total":100,"diskMs":[0.793,0.86,1.01],"stagedMs":[8.133,8.295,8.491],"apiMs":[9.844,10.151,11.161],"startAckMs":[18.919,20.77,22.641],"initMarkerMs":[112.497,114.624,115.542],"mcpMs":[123.239,125.842,126.826],"shellMs":[126.666,129.417,130.27],"commandMs":[134.005,136.803,137.908],"snapshotMs":[118.645,118.645,118.645],"memoryBytes":[134217728,134217728,134217728]}
+{"test":"firecracker-restore","passed":20,"total":20,"apiMs":[3.218,3.814,3.878],"loadedMs":[7.589,8.748,9.753],"promptMs":[17.981,19.332,19.406],"commandMs":[49.095,51.22,51.419]}
+{"test":"firecracker-cold fresh-vmm-and-root","passed":0,"total":100,"diskMs":[0.935,1.224,1.559],"stagedMs":[9.704,10.016,11.972],"apiMs":[11.669,12.224,13.993],"startAckMs":[23.533,25.904,42.424],"initMarkerMs":[137.32,142.171,167.171],"mcpMs":[151.081,156.608,182.208],"shellMs":[155.217,160.827,189.92],"commandMs":[163.505,170.633,198.29],"snapshotMs":[131.492,131.492,131.492],"memoryBytes":[134217728,134217728,134217728]}
+{"test":"firecracker-restore","passed":20,"total":20,"apiMs":[3.434,4.449,8.627],"loadedMs":[8.605,12.123,14.927],"promptMs":[21.626,23.85,26.719],"commandMs":[55.658,59.356,60.869]}
+{"test":"firecracker-pressure 128 4","passed":1,"total":1,"minCpuMs":[370,370,370],"totalCpuMs":[59180,59180,59180]}
+Firecracker v1.18.0
+
+2026-12-25T19:45:44.029998298 [anonymous-instance:main] Firecracker exiting successfully. exit_code=0
+9589c2dda66f2893cc62bb7f1bc26ee66be567e0dea3508d3e505645bb20abac  build/vmlinux
+519292fe194efd41f6c9c2abc829e5dccfc8c24adc79f136dd5dcc8051a81160  build/rootfs.squashfs
+11cf240395072637ce3d5507365bec6b2942b3c4443a2692bb836cf3e688e731  /src/build/vm-freezer
+4f75e700a1c3ccfd431e0a0a1c148a642658e2546a79a2ef29c3254f36c4388a  /usr/bin/firecracker
+Firecracker v1.18.0
+
+2026-12-25T19:45:44.048338233 [anonymous-instance:main] Firecracker exiting successfully. exit_code=0
+profile agentos#
+profile FC_INITCALL_LOG
+guest_initcall [    0.033767] initcall sock_init+0x0/0xc0 returned 0 after 6000 usecs
+guest_initcall [    0.033958] initcall netlink_proto_init+0x0/0x170 returned 0 after 1000 usecs
+guest_initcall [    0.034858] initcall pci_arch_init+0x0/0x70 returned 0 after 1000 usecs
+guest_initcall [    0.036896] initcall default_bdi_init+0x0/0x30 returned 0 after 2000 usecs
+guest_initcall [    0.037859] initcall pps_init+0x0/0xc0 returned 0 after 1000 usecs
+guest_initcall [    0.039676] initcall chr_dev_init+0x0/0x90 returned 0 after 885 usecs
+guest_initcall [    0.040313] initcall inet_init+0x0/0x290 returned 0 after 600 usecs
+guest_initcall [    0.042677] initcall kswapd_init+0x0/0x20 returned 0 after 1943 usecs
+guest_initcall [    0.044608] initcall pty_init+0x0/0x1d0 returned 0 after 1111 usecs
+guest_initcall [    0.049112] initcall virtio_blk_init+0x0/0x80 returned 0 after 3642 usecs
+guest_initcall [    0.050036] initcall inet6_init+0x0/0x380 returned 0 after 512 usecs
+guest_initcalls=338
+source agentos#
+source FC_SOURCE_READY
+source FC_CPU_STATUS
+RETBLEED_STATUS=Not affected
+source FC_ALL_CPU
+GUEST_CPU gather_data_sampling Not affected
+GUEST_CPU indirect_target_selection Not affected
+GUEST_CPU itlb_multihit Not affected
+GUEST_CPU l1tf Not affected
+GUEST_CPU mds Not affected
+GUEST_CPU meltdown Not affected
+GUEST_CPU mmio_stale_data Not affected
+GUEST_CPU reg_file_data_sampling Not affected
+GUEST_CPU retbleed Not affected
+GUEST_CPU spec_rstack_overflow Not affected
+GUEST_CPU spec_store_bypass Mitigation: Speculative Store Bypass disabled via prctl
+GUEST_CPU spectre_v1 Mitigation: usercopy/swapgs barriers and __user pointer sanitization
+GUEST_CPU spectre_v2 Mitigation: Enhanced / Automatic IBRS; IBPB: conditional; PBRSB-eIBRS: Not affected; BHI: BHI_DIS_S
+GUEST_CPU srbds Not affected
+GUEST_CPU tsa Not affected
+GUEST_CPU tsx_async_abort Not affected
+GUEST_CPU vmscape Not affected
+source FC_KERNEL_LOG
+guest_gap_ms=27.369 [    0.027369] PCI: Fatal: No config space access function found
+guest_gap_ms=5.743 [    0.007368] On node 0, zone DMA32: 97 pages in unavailable ranges
+guest_gap_ms=5.958 [    0.017463] NR_IRQS: 4352, nr_irqs: 32, preallocated irqs: 0
+guest_gap_ms=6.009 [    0.027201] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+guest_gap_ms=5.498 [    0.054613] Freeing unused kernel image (rodata/data gap) memory: 1796K
+{"paused":"/tmp/bonsai-fc.kgJmQ4sp/source.sock","running":["/tmp/bonsai-fc.kgJmQ4sp/first.sock","/tmp/bonsai-fc.kgJmQ4sp/second.sock"]}
+first FC_CLONE_READY
+second FC_CLONE_READY
+source FC_SOURCE_UNCHANGED
+first FC_CLONE_ISOLATED
+second FC_CLONE_ISOLATED
+restored FC_RESTORED_ORIGINAL
+live agentos#
+live FC_WORKER_BLOCKED
+live FC_CAPTURE_before
+{"checkpoint":"before","paused":"/tmp/bonsai-fc.kgJmQ4sp/live.sock"}
+live FC_CAPTURE_after
+{"checkpoint":"after","paused":"/tmp/bonsai-fc.kgJmQ4sp/live.sock"}
+live FC_SOURCE_ADVANCED
+{"checkpoint":"after","running":"/tmp/bonsai-fc.kgJmQ4sp/after.sock"}
+after FC_REWOUND_after
+{"checkpoint":"before","running":"/tmp/bonsai-fc.kgJmQ4sp/before.sock"}
+before FC_REWOUND_before
+BONSAI_TIMELINE_OK
+BONSAI_FIRECRACKER_OK
+BONSAI_GUEST_CPU_OK
+{"test":"firecracker-cold fresh-vmm-and-root ram-root","passed":0,"total":100,"diskMs":[0.953,1.081,1.661],"stagedMs":[9.759,10.098,10.731],"apiMs":[11.825,12.426,13.466],"startAckMs":[24.602,26.063,71.348],"initMarkerMs":[159.028,162.235,206.143],"mcpMs":[167.901,171.274,215.614],"shellMs":[170.999,174.236,218.466],"commandMs":[178.059,181.569,226.712],"snapshotMs":[126.46,126.46,126.46],"memoryBytes":[134217728,134217728,134217728]}
+{"test":"firecracker-restore ram-root","passed":20,"total":20,"apiMs":[3.62,4.591,7.835],"loadedMs":[8.236,10.071,12.942],"promptMs":[21.166,22.426,24.671],"commandMs":[55.768,57.368,63.784]}
+{"test":"firecracker-pressure 128 4","passed":1,"total":1,"minCpuMs":[470,470,470],"totalCpuMs":[67640,67640,67640]}
+{"test":"firecracker-cold fresh-vmm-and-root","passed":0,"total":100,"diskMs":[0.82,0.923,1.227],"stagedMs":[8.122,8.403,8.994],"apiMs":[9.713,10.288,10.935],"startAckMs":[19.202,20.317,23.277],"initMarkerMs":[109.989,112.552,118.346],"mcpMs":[120.402,123.093,128.774],"shellMs":[123.778,126.486,132.313],"commandMs":[130.544,134.39,138.812],"snapshotMs":[94.809,94.809,94.809],"memoryBytes":[134217728,134217728,134217728]}
+{"test":"firecracker-restore","passed":20,"total":20,"apiMs":[2.73,3.698,5.715],"loadedMs":[6.528,7.994,9.483],"promptMs":[16.734,19.768,19.951],"commandMs":[45.807,49.55,50.118]}
+{"test":"firecracker-pressure 128 4","passed":1,"total":1,"minCpuMs":[250,250,250],"totalCpuMs":[32000,32000,32000]}

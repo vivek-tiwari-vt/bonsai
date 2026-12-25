@@ -1,0 +1,2 @@
+{"kind":"python","count":32,"round":1,"ram":"2048M","cpus":"4","idleBytes":28712960,"startedAt":1798227653411,"branchMs":8.156749999999874,"readyMs":1868.895917,"readyBytes":211066880,"completedMs":2735.0273340000003,"cleanedBytes":39845888,"droppedEvents":0,"ok":true}
+{"kind":"node","count":32,"round":1,"ram":"2048M","cpus":"4","idleBytes":28237824,"startedAt":1798227656803,"branchMs":7.556375000000116,"readyMs":2680.261208,"readyBytes":414625792,"completedMs":3910.785582999999,"cleanedBytes":41185280,"droppedEvents":0,"ok":true}

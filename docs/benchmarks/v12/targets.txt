@@ -1,0 +1,64 @@
+MISS first <100ms 4/5
+MISS first end to end <100ms 3/5
+MISS background <100ms 87/100
+MISS background end to end <100ms 85/100
+MISS background2 <100ms 89/100
+MISS background2 end to end <100ms 82/100
+MISS ordinary-background <100ms 90/100
+MISS ordinary-background end to end <100ms 86/100
+MISS ordinary-background2 <100ms 92/100
+MISS ordinary-background2 end to end <100ms 90/100
+MISS qemu <100ms 99/100
+MISS qemu end to end <100ms 99/100
+MISS QEMU shell median <30ms 37.307
+MISS qloaded <100ms 0/100
+MISS qloaded end to end <100ms 0/100
+MISS installed <100ms 99/100
+MISS installed end to end <100ms 99/100
+MISS fresh <100ms 90/100
+MISS fresh end to end <100ms 88/100
+PASS ordinary <100ms 100/100
+MISS ordinary end to end <100ms 99/100
+MISS ordinary2 <100ms 92/100
+MISS ordinary2 end to end <100ms 86/100
+MISS loaded <100ms 95/100
+MISS loaded end to end <100ms 95/100
+MISS repeat <100ms 87/100
+MISS repeat end to end <100ms 85/100
+MISS utility <100ms 91/100
+MISS utility end to end <100ms 91/100
+PASS root <100ms 100/100
+PASS root end to end <100ms 100/100
+PASS images <100ms 100/100
+PASS images end to end <100ms 100/100
+PASS images2 <100ms 100/100
+PASS images2 end to end <100ms 100/100
+MISS images3 <100ms 99/100
+MISS images3 end to end <100ms 99/100
+PASS base <2MiB 1789952
+PASS stress batches 72/72
+PASS capacity batches 3/3
+MISS isolated true median <0.5ms 0.716
+MISS scheduler 128 quotas <5ms, pause 0ms 48/50, median 2.660ms, max 12.102ms
+MISS scheduler 128 quotas <5ms, pause 100ms 48/50, median 0.851ms, max 11.686ms
+MISS 32 KiB write median >100 MiB/s 46.58
+PASS 120 KiB write median >100 MiB/s 170.93
+MISS 32 KiB read median >100 MiB/s 59.63
+PASS 120 KiB read median >100 MiB/s 183.37
+MISS direct-isolated true median <0.5ms 0.702
+MISS direct-scheduler 128 quotas <5ms, pause 0ms 49/50, median 2.162ms, max 6.067ms
+PASS direct-scheduler 128 quotas <5ms, pause 100ms 50/50, median 0.892ms, max 3.692ms
+MISS direct-32 KiB write median >100 MiB/s 46.49
+PASS direct-120 KiB write median >100 MiB/s 190.65
+MISS direct-32 KiB read median >100 MiB/s 72.18
+PASS direct-120 KiB read median >100 MiB/s 287.08
+MISS direct-repeat 128 quotas <5ms, pause 0ms 49/50, median 2.067ms, max 5.543ms
+PASS direct-repeat 128 quotas <5ms, pause 100ms 50/50, median 0.736ms, max 3.598ms
+PASS Codex shutdown stress 12 batches
+PASS KVM host CPU mitigations x64 hardware-kvm
+PASS KVM container CPU mitigations x64
+PASS KVM guest CPU verification x64
+MISS KVM boots <100ms 0/100
+MISS KVM fresh <100ms 0/100
+MISS KVM pressure <100ms 0/100
+MISS KVM ram-pressure <100ms 0/100

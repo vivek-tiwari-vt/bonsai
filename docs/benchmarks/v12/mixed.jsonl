@@ -1,0 +1,3 @@
+{"kind":"strict","round":1,"startedAt":1798227652338,"endToEndMs":40.075166,"shellMs":37.405,"mcpMs":35.745,"setupDoneMs":31.129,"initMs":0.209,"usedBytes":12816384,"hostRssBytes":56836096,"ok":true}
+{"kind":"strict","round":2,"startedAt":1798227652652,"endToEndMs":39.366957999999954,"shellMs":36.618,"mcpMs":35.087,"setupDoneMs":31.118,"initMs":0.223,"usedBytes":12816384,"hostRssBytes":56983552,"ok":true}
+{"kind":"strict","round":3,"startedAt":1798227652966,"endToEndMs":40.6602079999999,"shellMs":36.882,"mcpMs":35.559,"setupDoneMs":31.581,"initMs":0.226,"usedBytes":12820480,"hostRssBytes":57016320,"ok":true}
