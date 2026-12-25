@@ -15,10 +15,10 @@ const ram = "128M";
 async function boot(kind, round) {
   const image = "build/" + kind + ".squashfs";
   const bonsai = kind === "rootfs";
-  const env = { ...process.env, ROOTFS_IMAGE:image, GUEST_RAM:ram, VCPUS:cpus,
+  const env = { QEMU_ARCH:process.arch === "x64" ? "x86_64" : process.arch, ...process.env, ROOTFS_IMAGE:image, GUEST_RAM:ram, VCPUS:cpus,
     MAX_JOBS:"8", DESKTOP_IMAGE:"", MODELS_IMAGE:"", EGRESS_SOCKET:"", MCP_SOCKET:"" };
   const start = now();
-  const vm = spawn("tests/boot_bench/qemu.sh", {env, stdio:["pipe","pipe","inherit"]});
+  const vm = spawn("/bin/sh", ["tests/boot_bench/qemu.sh"], {env, stdio:["pipe","pipe","inherit"]});
   const exited = once(vm, "exit");
   try {
     const data = await new Promise((resolve,reject) => {

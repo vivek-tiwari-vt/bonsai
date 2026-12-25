@@ -8,4 +8,4 @@ fi
 export RUSTC_BOOTSTRAP=1
 export AYA_BPF_TARGET_ARCH=$(uname -m)
 cargo build --locked --release --manifest-path crates/ebpf-probes/Cargo.toml \
-    --target bpfel-unknown-none -Z build-std=core
+    --target bpfel-unknown-none -Z build-std=core "$@"

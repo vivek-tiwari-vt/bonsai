@@ -71,6 +71,7 @@ The [integrated check](tests/external_mcp/workstation.mjs) submits a known codin
 | Target | Contents and launch settings |
 | --- | --- |
 | `make all` | Headless Linux kernel and `build/rootfs.squashfs` with static Rust services and BusyBox |
+| `make kernel high-capacity-image` | Same services with a 2 MiB event ring for busy guests. Set `ROOTFS_IMAGE=build/high-capacity.squashfs` and size guest RAM for the workers |
 | `make developer-image` | Python, Node.js, Git and Bash. Set `ROOTFS_IMAGE=build/developer.squashfs GUEST_RAM=256M` on the host launcher |
 | `make models-image MODELS_DIR=/absolute/path` | Read-only regular files only. Set `MODELS_IMAGE=build/models.squashfs`. Applications can share the guest page cache through read-only mappings in `/models` |
 | `make desktop-image` | Detached Niri, Iced and Wayland apps. Set `DESKTOP_IMAGE=build/desktop.squashfs GUEST_RAM=768M` |
@@ -82,7 +83,7 @@ Launch a desktop session with the exported image settings and `make ACCEL=hvf sh
 
 - The guest loads Aya programs before starting MCP. IPv4 and IPv6 connect and UDP send hooks deny direct egress for session UID 1000. The supervisor also creates a private network namespace for each turn.
 - The [host broker](crates/secret-proxy/README.md) accepts an opaque handle for one exact HTTPS GET destination. Access requires an explicit grant. Secrets enter the host broker through stdin. There is no transparent proxy for arbitrary clients. The approved upstream must be trusted with the credential and its entire response.
-- The recorder captures selected exec, fork, open, unlink and connect events by cgroup in a root-only JSONL log. Two rotating files are limited to roughly 2 MiB each. Records describe attempted operations. Under load the ring buffer can drop events. Paths can be truncated. This is diagnostic evidence with no guarantee of complete DNS or file coverage, remote durability or protection against a compromised guest kernel.
+- The recorder captures selected exec, fork, open, unlink and connect events by cgroup in a root-only JSONL log. Two rotating files are limited to roughly 2 MiB each. Records describe attempted operations. Check `guest_dropped_events` in `sys.flight.logs` for ring buffer loss. Paths can be truncated. This is diagnostic evidence with no guarantee of complete DNS or file coverage, remote durability or protection against a compromised guest kernel.
 - `agentd run --desktop` starts a private app session. Only opt into `--wayland` for trusted GUI programs. Sharing a display grants additional access. Never expose the operator's MCP channel to those programs.
 
 ## Verify
@@ -93,13 +94,28 @@ Run the commands below with the selected host accelerator exported. `make verify
 | --- | --- |
 | `make check` | Formatting, image and init size, static ELF inspection |
 | `make verify-boot-ram BOOT_RUNS=5` | Host launch through MCP and prompt, 100 ms shell gate, <15 ms init, ≤30 MB headless guest usage, host RSS |
+| `make verify-boot-series BOOT_RUNS=100` | One fresh VM per attempt, strict time and memory checks, all samples in `build/boots.jsonl`. Any miss fails the series |
+| `make verify-prepared-boots BOOT_RUNS=100` | Same checks after a one-time `make prepare-host` that records QEMU, acceleration and image hashes. Saves separate `build/host-profile.json` and `build/boots-prepared.jsonl` |
 | `make verify-branch-rollback` | 500-file destructive recovery and SHA-256 comparison under 20 ms, ten writers, byte diff and promotion |
 | `make verify-zero-trust` | Host unit tests, local TLS fixture, 12 denials, allowed request, kernel events, output canary check |
 | `make verify-mcp verify-external-mcp` | Guest control socket, SDK bridge, file tools, branch jobs, cgroup freeze and wake |
 | `make verify-models` | Linux smaps accounting for 50 sessions mapping a read-only fixture |
 | `make verify-desktop verify-compat verify-workstation` | Semantic UI, Wayland apps, app rollback and workstation boot |
+| `make verify-wine` | ARM64 workstation, separate Wine disk, Windows command interpreter and prefix rollback. Allow several GB for building and 2 GiB for the VM |
+| `make verify-oci` | Run a pinned Alpine ARM64 OCI layer in a branch, verify UID, capabilities and rollback. Uses the cached Podman image |
+| `make verify-claude` | Offline ARM64 Claude Code CLI check with the developer image |
 | `make verify-integrated` | Desktop request through branch promotion, including one simulated credential attack |
-| `make verify-codex stress-codex` | ARM64 standalone Codex CLI and offline app-server concurrency |
+| `make verify-codex stress-codex` | ARM64 standalone Codex CLI and offline app-server concurrency using the high-capacity image |
 | `make benchmark stress` | Same-kernel image comparisons, cold and warm command latency and multi-worker load |
 
 Destructive probes are for disposable guests only. The verification tasks use synthetic credentials and local programs. See [current results and open work](AGENTS.md) before using any benchmark as a release gate. The [Firecracker client](crates/vm-freezer/README.md) is a separate host tool for a compatible Linux KVM environment.
+
+For a dedicated ARM64 runner with the optional dependencies installed, use
+`make ACCEL=hvf acceptance` or set `ACCEL=kvm` on Linux. This runs the
+available guest, toolchain, compatibility and load checks sequentially and
+finishes with the strict boot series. Use a clean build directory for the
+first run. This target requires Podman, Rust with rust-lld, clang, OpenSSL,
+Node.js, npm and accelerated QEMU. It downloads large public packages and
+writes raw samples under `build/`. It does not use provider credentials.
+See the [Windows test](rootfs/desktop/compat/README.md#verify-windows-command-line-compatibility)
+for the scope of the Wine check.

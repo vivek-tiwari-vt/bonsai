@@ -29,9 +29,9 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, close);
 process.stdin.on("end", close);
 process.stdout.on("error", close);
 server.listen(path, () => {
-  guest = spawn("tests/boot_bench/qemu.sh", [], {
+  guest = spawn("/bin/sh", ["tests/boot_bench/qemu.sh"], {
     cwd: fileURLToPath(new URL("../", import.meta.url)),
-    env: { ...process.env, MCP_SOCKET: path },
+    env: { QEMU_ARCH: process.arch === "x64" ? "x86_64" : process.arch, ...process.env, MCP_SOCKET: path },
     stdio: ["ignore", "pipe", "inherit"],
   });
   // VirtIO discards early host data while the guest port is still closed.

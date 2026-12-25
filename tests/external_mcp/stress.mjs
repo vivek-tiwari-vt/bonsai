@@ -127,6 +127,8 @@ async function batch(kind, count, round) {
     assert.equal(probe.exit_code, 0);
     for (const branch of branches) await call("sys.state.discard", {branch});
     row.cleanedBytes = await used();
+    row.droppedEvents = (await call("sys.flight.logs", {limit:1})).guest_dropped_events;
+    assert(Number.isSafeInteger(row.droppedEvents) && row.droppedEvents >= 0);
     row.ok = true;
   } catch (error) {
     row.ok = false;

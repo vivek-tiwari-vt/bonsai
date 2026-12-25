@@ -37,4 +37,19 @@ recorded=$(grep -c '"comm":"agentctl".*"op":"connect".*"target":"family=1"' "$lo
 test "$recorded" -ge 13
 echo "recorded_broker_attempts=$recorded"
 tail -3 "$log"
+test "$(cat /run/agentos/flight.dropped)" = 0
+# Exercise full-ring accounting without a timing race against the consumer.
+recorder=$(cat /run/agentos/recorder.pid)
+trap 'kill -CONT "$recorder"' EXIT
+kill -STOP "$recorder"
+agentd run /bin/sh -ec 'i=0; while [ "$i" -lt 3000 ]; do : </dev/null; i=$((i+1)); done'
+kill -CONT "$recorder"
+trap - EXIT
+for i in $(seq 1 50); do
+    dropped=$(cat /run/agentos/flight.dropped)
+    [ "$dropped" -eq 0 ] || break
+    sleep 0.02
+done
+test "$dropped" -gt 0
+echo "deliberate_overflow_drops=$dropped"
 printf 'AGENTOS_%s\n' SECURITY_OK

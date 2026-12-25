@@ -1,5 +1,6 @@
 set -eu
 test "$(cat /proc/1/comm)" = agentd
+if [ -e /sys/class/rtc/rtc0 ]; then test "$(date +%s)" -gt 1700000000; fi
 test -S /run/agentos/mcp.sock
 test -s /run/agentos/recorder.pid
 agentctl mode set headless

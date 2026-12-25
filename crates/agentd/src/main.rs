@@ -3,6 +3,8 @@ mod egress;
 mod session;
 use std::ffi::CStr;
 use std::io::{self, Error};
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixDatagram;
 use std::os::unix::process::CommandExt;
 use std::process::{self, Command};
 use std::time::Instant;
@@ -91,12 +93,23 @@ fn setup() -> io::Result<()> {
         }
     }
     cow_branch::init()?;
-    for link in ["lo", "eth0"] {
-        let status = Command::new("/bin/ip")
-            .args(["link", "set", link, "up"])
-            .status()?;
-        if !status.success() {
-            return Err(Error::other(format!("failed to bring up {link}: {status}")));
+    // Bring up both links without loading and executing BusyBox twice on cold boot.
+    let control = UnixDatagram::unbound()?;
+    for name in ["lo", "eth0"] {
+        // SAFETY: zero is valid for ifreq. Both fixed names leave space for the NUL.
+        let mut req: libc::ifreq = unsafe { std::mem::zeroed() };
+        for (dst, byte) in req.ifr_name.iter_mut().zip(name.bytes()) {
+            *dst = byte as libc::c_char;
+        }
+        // SAFETY: the successful GET initializes the flags field used by SET.
+        unsafe {
+            if libc::ioctl(control.as_raw_fd(), libc::SIOCGIFFLAGS as _, &mut req) < 0 {
+                return Err(Error::last_os_error());
+            }
+            req.ifr_ifru.ifru_flags |= libc::IFF_UP as libc::c_short;
+            if libc::ioctl(control.as_raw_fd(), libc::SIOCSIFFLAGS as _, &req) < 0 {
+                return Err(Error::last_os_error());
+            }
         }
     }
     Ok(())
@@ -119,6 +132,22 @@ fn supervise() -> io::Result<()> {
     let mut bus_command = Command::new("/bin/mcp-sysbus");
     bus_command.env_clear();
     for option in fs::read_to_string("/proc/cmdline")?.split_ascii_whitespace() {
+        // Piped serial clients cannot answer BusyBox cursor queries. Keep the
+        // line discipline canonical and skip terminal editing and command echo.
+        if option == "bonsai.console=pipe" {
+            // SAFETY: tcgetattr initializes the termios object before use.
+            unsafe {
+                let mut tty = std::mem::MaybeUninit::uninit();
+                if libc::tcgetattr(0, tty.as_mut_ptr()) != 0 {
+                    return Err(Error::last_os_error());
+                }
+                let mut tty = tty.assume_init();
+                tty.c_lflag &= !libc::ECHO;
+                if libc::tcsetattr(0, libc::TCSANOW, &tty) != 0 {
+                    return Err(Error::last_os_error());
+                }
+            }
+        }
         if let Some(limit) = option.strip_prefix("bonsai.max_jobs=") {
             bus_command.env("BONSAI_MAX_JOBS", limit);
         }

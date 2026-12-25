@@ -26,7 +26,8 @@ echo 'root:x:0:' > "$root/etc/group"
 echo agent:x:1000: >> "$root/etc/group"
 echo 'Agent OS' > "$root/base/welcome"
 chmod 755 "$root"
-mksquashfs "$root" build/rootfs.squashfs.tmp -noappend -comp gzip -all-root -no-xattrs \
+image=${HEADLESS_IMAGE:-build/rootfs.squashfs}
+mksquashfs "$root" "$image.tmp" -noappend -comp lz4 -Xhc -all-root -no-xattrs \
     -mkfs-time 0 -all-time 0 -no-progress
-mv build/rootfs.squashfs.tmp build/rootfs.squashfs
+mv "$image.tmp" "$image"
 cp "$root/sbin/agentd" build/agentd

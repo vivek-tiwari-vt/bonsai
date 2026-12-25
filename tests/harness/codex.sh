@@ -17,7 +17,7 @@ test "$digest" = 'tFtH0V9/hEI3d9y7zP92BXI9FM4Z3+STNQaOR52Czv18TRtCFUp7CbIUYaToop
     exit 1
 }
 "${ENGINE:-podman}" run --rm --network=none --read-only --tmpfs /tmp:rw,size=512m \
-    -v "$PWD/build/rootfs.squashfs:/base.squashfs:ro" -v "$work:/out" \
+    -v "$PWD/${CODEX_BASE:-build/rootfs.squashfs}:/base.squashfs:ro" -v "$work:/out" \
     localhost/agent-os-builder sh -eu -c '
         unsquashfs -no-progress -d /tmp/root /base.squashfs
         for item in codex/codex codex-resources/bwrap; do

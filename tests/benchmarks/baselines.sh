@@ -23,5 +23,5 @@ while read -r command; do
 done
 INIT
     chmod 755 "$root/sbin/agentd"
-    mksquashfs "$root" "build/$name.squashfs" -noappend -comp gzip -all-root -no-xattrs -no-progress
+    mksquashfs "$root" "build/$name.squashfs" -noappend -comp lz4 -Xhc -all-root -no-xattrs -no-progress
 done

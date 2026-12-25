@@ -47,9 +47,14 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
         }
     });
     let mut log = Vec::new();
+    let limit = if env::args().any(|arg| arg == "--wine") {
+        120
+    } else {
+        20
+    };
     let mut until = |marker: &[u8]| -> Result<()> {
         let offset = log.len();
-        let deadline = start + Duration::from_secs(20);
+        let deadline = start + Duration::from_secs(limit);
         while !log[offset..].ends_with(marker) {
             let byte =
                 receive.recv_timeout(deadline.saturating_duration_since(Instant::now()))??;
@@ -85,6 +90,11 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
     until(b"agentos# ")?;
     let probes = [
         (
+            "--wine",
+            include_str!("../compat/wine-probe.sh"),
+            "AGENTOS_WINE_OK",
+        ),
+        (
             "--compat",
             include_str!("../compat/probe.sh"),
             "AGENTOS_COMPAT_OK",
@@ -108,6 +118,22 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
     ];
     for (flag, script, _) in probes {
         if env::args().any(|arg| arg == flag) {
+            let expanded;
+            let script = if flag == "--wine" {
+                let encoded = Command::new("openssl")
+                    .args(["base64", "-in", "build/wincheck/wincheck.exe"])
+                    .output()?;
+                if !encoded.status.success() || encoded.stdout.is_empty() {
+                    return Err("could not encode wincheck.exe".into());
+                }
+                expanded = script.replace(
+                    "WINCHECK_PAYLOAD",
+                    std::str::from_utf8(&encoded.stdout)?.trim(),
+                );
+                &expanded
+            } else {
+                script
+            };
             writeln!(input, "/bin/sh <<'END_CHECK'\n{script}\nEND_CHECK")?;
             until(b"agentos# ")?;
         }
@@ -177,7 +203,7 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
         to_init.as_secs_f64() * 1000.0
     );
     if env::args().any(|arg| arg == "--strict")
-        && (boot > Duration::from_millis(100) || used > 30_000_000 || init >= 15_000)
+        && (boot >= Duration::from_millis(100) || used > 30_000_000 || init >= 15_000)
     {
         return Err("Phase 1 budget exceeded (100 ms shell, 30 MB RAM, <15 ms init)".into());
     }
@@ -186,7 +212,8 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
 
 fn boot() -> Result<()> {
     let start = Instant::now();
-    let mut vm = Command::new("tests/boot_bench/qemu.sh")
+    let mut vm = Command::new("/bin/sh")
+        .arg("tests/boot_bench/qemu.sh")
         .env("QEMU_ARCH", env::consts::ARCH)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

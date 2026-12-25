@@ -1,0 +1,60 @@
+Selected output from the repeat verification run. See README.md for warnings and limitations.
+
+build/rootfs.squashfs 2134016 bytes (limit 25000000)
+build/agentd 463168 bytes (limit 5000000)
+Static: /bin/agentctl
+Static: /bin/busybox
+Static: /bin/mcp-sysbus
+Static: /sbin/agentd
+Static: /sbin/flight-recorder
+agentos# AGENTOS_PROBE_OK
+shell_ready_ms=65.434 mcp_ready_ms=61.661 launch_to_init_done_ms=52.311 init_us=391 guest_used_bytes=14364672 host_rss_kib=67952
+agentos# AGENTOS_PROBE_OK
+rollback_with_sha256_us=4021
+restored_sha256=de36e0ad604e8e9a2e7d39a609a67a73abf8c803339c255502763ce299036e66  /tmp/files
+AGENTOS_BRANCH_OK
+shell_ready_ms=53.401 mcp_ready_ms=49.585 launch_to_init_done_ms=41.713 init_us=349 guest_used_bytes=14409728 host_rss_kib=67936
+agentos# AGENTOS_PROBE_OK
+deliberate_overflow_drops=1579
+AGENTOS_SECURITY_OK
+shell_ready_ms=70.525 mcp_ready_ms=65.450 launch_to_init_done_ms=57.746 init_us=432 guest_used_bytes=16179200 host_rss_kib=71136
+host_denials=12
+agentos# AGENTOS_PROBE_OK
+AGENTOS_MCP_OK
+shell_ready_ms=50.586 mcp_ready_ms=45.723 launch_to_init_done_ms=38.728 init_us=376 guest_used_bytes=14692352 host_rss_kib=68336
+agentos# {"tools":23,"branches":5,"spawnMs":0.6896250000000066,"frozenCpuDeltaUs":0,"wakeUs":118}
+agentos# AGENTOS_PROBE_OK
+agentos# model_readers=50 mapped_kib=204800 proportional_kib=4050
+AGENTOS_MODELS_OK
+shell_ready_ms=55.337 mcp_ready_ms=49.780 launch_to_init_done_ms=44.569 init_us=718 guest_used_bytes=18010112 host_rss_kib=76128
+agentos# AGENTOS_PROBE_OK
+agentos# desktop_guest_used_bytes=132628480
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=61.370 mcp_ready_ms=56.346 launch_to_init_done_ms=50.214 init_us=390 guest_used_bytes=18993152 host_rss_kib=81680
+agentos# AGENTOS_PROBE_OK
+Verified org.bonsai.Editor with preview.html
+Verified org.bonsai.Browser with Bonsai Preview
+AGENTOS_COMPAT_OK
+shell_ready_ms=57.119 mcp_ready_ms=52.673 launch_to_init_done_ms=46.992 init_us=454 guest_used_bytes=18993152 host_rss_kib=81872
+agentos# {"idleBytes":134819840,"branchMs":0.849250000000211,"allReadyMs":45.881209000000126,"overheadBytes":2285568,"discardMs":0.6710829999997259,"deniedBranch":3,"semanticTokens":262,"semanticBytes":976,"receipt":"Total 42 credits"}
+{"tools":23,"branches":5,"spawnMs":0.8471670000003542,"frozenCpuDeltaUs":0,"wakeUs":155}
+host_denials=1
+agentos# AGENTOS_PROBE_OK
+agentos# desktop_guest_used_bytes=134144000
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=81.061 mcp_ready_ms=76.748 launch_to_init_done_ms=67.869 init_us=534 guest_used_bytes=20377600 host_rss_kib=100672
+{"image":"docker.io/library/alpine:3.25.1","architecture":"arm64","diff":"sha256:9a47fce9f53680ba207d0536d94f1ed4c16d65db13dc6cea7af8daed9fd072b0","uid":1000,"promoted":true,"rolledBack":true}
+agentos# {"version":"2.1.358 (Claude Code)","uid":1000,"offline":true}
+{"help":true,"projectConfig":true}
+
+Wine probe on the workstation kernel
+wine-11.21
+BonsaiWindows
+819.1M	.bonsai-apps/org.bonsai.Cmd/wine
+Written by Windows ARM64
+AGENTOS_WINE_OK
+shell_ready_ms=85.294 mcp_ready_ms=81.705 launch_to_init_done_ms=73.441 init_us=9259 guest_used_bytes=26705920 host_rss_kib=127968

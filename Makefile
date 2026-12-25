@@ -36,8 +36,19 @@ verify: check verify-boot-ram verify-branch-rollback verify-zero-trust verify-mc
 verify-workstation: workstation build/bench
 	KERNEL=build/workstation-kernel GUEST_RAM=768M DESKTOP_IMAGE=build/desktop.squashfs ACCEL=$(ACCEL) build/bench --desktop
 
-verify-codex: all tests/external_mcp/node_modules/.package-lock.json
-	ACCEL=$(ACCEL) tests/harness/codex.sh
+.PHONY: high-capacity-image
+high-capacity-image: builder
+	$(RUN) sh -ec 'tools/build-probes.sh --features large-ring && HEADLESS_IMAGE=build/high-capacity.squashfs tools/build-guest.sh'
+
+verify-codex: kernel high-capacity-image tests/external_mcp/node_modules/.package-lock.json
+	ENGINE=$(ENGINE) CODEX_BASE=build/high-capacity.squashfs ACCEL=$(ACCEL) tests/harness/codex.sh
+
+.PHONY: verify-claude verify-oci
+verify-claude: kernel developer-image tests/external_mcp/node_modules/.package-lock.json
+	ENGINE=$(ENGINE) ACCEL=$(ACCEL) tests/harness/claude.sh
+
+verify-oci: all
+	ENGINE=$(ENGINE) ACCEL=$(ACCEL) node tests/harness/oci.mjs
 
 stress-codex: verify-codex
 	ACCEL=$(ACCEL) WORKLOADS=codex node tests/external_mcp/stress.mjs
@@ -62,7 +73,7 @@ check: verify-size verify-headless-deps
 verify-boot-ram: FLAGS = --strict
 verify-branch-rollback: FLAGS = --branches
 verify-mcp: FLAGS = --mcp
-build/bench: tests/boot_bench/run.rs tests/boot_bench/probe.sh tests/branch_rollback/probe.sh tests/security_redteam/probe.sh tests/mcp/probe.sh tests/desktop/probe.sh tests/models/probe.sh tests/compat/probe.sh
+build/bench: tests/boot_bench/run.rs tests/boot_bench/probe.sh tests/branch_rollback/probe.sh tests/security_redteam/probe.sh tests/mcp/probe.sh tests/desktop/probe.sh tests/models/probe.sh tests/compat/probe.sh tests/compat/wine-probe.sh
 	mkdir -p build
 	$(RUSTC) --edition 2024 $< -o $@
 
@@ -125,3 +136,36 @@ stress: kernel developer-image tests/external_mcp/node_modules/.package-lock.jso
 
 benchmark: kernel developer-image baselines tests/external_mcp/node_modules/.package-lock.json
 	ACCEL=$(ACCEL) node tests/external_mcp/latency.mjs
+
+.PHONY: verify-wine
+build/wine/wine.squashfs: tests/compat/wine-image.sh rootfs/desktop/compat/install.sh rootfs/desktop/compat/bonsai-app | builder
+	ENGINE=$(ENGINE) tests/compat/wine-image.sh
+
+build/wincheck/wincheck.exe: tests/compat/wincheck.c tests/compat/wincheck.sh
+	tests/compat/wincheck.sh
+
+verify-wine: workstation-kernel image build/bench build/wine/wine.squashfs build/wincheck/wincheck.exe
+	GUEST_RAM=2048M DESKTOP_IMAGE=build/wine/wine.squashfs KERNEL=build/workstation-kernel ACCEL=$(ACCEL) build/bench --wine
+
+.PHONY: prepare-host verify-boot-series verify-prepared-boots
+prepare-host: all build/bench
+	ACCEL=$(ACCEL) node tests/benchmarks/host.mjs > build/host-profile.json
+	cat build/host-profile.json
+
+verify-prepared-boots: prepare-host
+verify-boot-series: SAMPLES_PATH = build/boots.jsonl
+verify-prepared-boots: SAMPLES_PATH = build/boots-prepared.jsonl
+verify-boot-series verify-prepared-boots: all build/bench
+	ACCEL=$(ACCEL) BOOT_RUNS=$(or $(BOOT_RUNS),100) node tests/benchmarks/boot.mjs > $(SAMPLES_PATH) || { node tests/benchmarks/report.mjs $(SAMPLES_PATH); exit 1; }
+	node tests/benchmarks/report.mjs $(SAMPLES_PATH)
+
+# Use one dedicated ARM64 runner. Keep large image builds and timed suites serial.
+.PHONY: acceptance
+.NOTPARALLEL: acceptance
+acceptance: check verify-workstation verify-wine verify-codex verify-claude verify-oci baselines verify
+	$(RUN) cargo test -j1 --locked --workspace
+	ACCEL=$(ACCEL) node tests/external_mcp/latency.mjs > build/latency.jsonl
+	ACCEL=$(ACCEL) node tests/external_mcp/stress.mjs > build/stress.jsonl
+	ACCEL=$(ACCEL) WORKLOADS=codex node tests/external_mcp/stress.mjs > build/codex.jsonl
+	node tests/benchmarks/report.mjs build/latency.jsonl build/stress.jsonl build/codex.jsonl
+	$(MAKE) verify-prepared-boots

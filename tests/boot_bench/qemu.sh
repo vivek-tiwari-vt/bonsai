@@ -4,6 +4,14 @@ case ${QEMU_ARCH:-$(uname -m)} in
     arm64|aarch64)
         emulator=qemu-system-aarch64
         machine=virt,gic-version=3
+        # The small direct-boot guest uses the device tree and VirtIO MMIO.
+        # Keep the full address map and PCI interrupt controller for larger guests.
+        if [ "${KERNEL:-build/kernel}" = build/kernel ]; then
+            case ${GUEST_RAM:-128M} in
+                128M|256M|512M|768M|1024M|1536M|2048M)
+                    machine=$machine,its=off,acpi=off,highmem=off ;;
+            esac
+        fi
         console=ttyAMA0
         bus=device
         ;;
@@ -19,6 +27,8 @@ accel=${ACCEL:-tcg}
 cpu=host
 if [ "$accel" = tcg ]; then cpu=max; fi
 serial=stdio
+mode=tty
+if [ ! -t 0 ]; then mode=pipe; fi
 if [ "${1:-}" = interactive ]; then serial=mon:stdio; fi
 set --
 if [ -n "${EGRESS_SOCKET:-}${MCP_SOCKET:-}" ]; then
@@ -57,4 +67,4 @@ exec "${QEMU:-$emulator}" -machine "$machine" -accel "$accel" -cpu "$cpu" -m "${
     -nodefaults -no-reboot -display none -serial "$serial" -nic none \
     -kernel "${KERNEL:-build/kernel}" -device "virtio-net-$bus" \
     "$@" \
-    -append "console=$console root=/dev/vda rootfstype=squashfs ro init=/sbin/agentd quiet panic=1 bonsai.max_jobs=${MAX_JOBS:-8}"
+    -append "console=$console root=/dev/vda rootfstype=squashfs ro init=/sbin/agentd quiet panic=1 bonsai.console=$mode bonsai.max_jobs=${MAX_JOBS:-8}"

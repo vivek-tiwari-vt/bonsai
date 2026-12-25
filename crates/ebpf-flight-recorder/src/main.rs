@@ -2,8 +2,9 @@
 #[path = "../../ebpf-probes/src/event.rs"]
 mod event;
 
+use aya::maps::{PerCpuArray, RingBuf};
 use aya::programs::{CgroupAttachMode, CgroupSockAddr};
-use aya::{Ebpf, maps::RingBuf, programs::TracePoint};
+use aya::{Ebpf, programs::TracePoint};
 use event::Event;
 use serde_json::json;
 use std::fs::{self, OpenOptions};
@@ -55,6 +56,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|e| format!("attach {point}: {e}"))?;
     }
     let mut events = RingBuf::try_from(bpf.take_map("EVENTS").ok_or("missing event map")?)?;
+    let lost = PerCpuArray::<_, u64>::try_from(bpf.take_map("LOST").ok_or("missing loss map")?)?;
+    const LOSS: &str = "/run/agentos/flight.dropped";
+    fs::write(LOSS, "0")?;
+    let mut reported = 0;
     const LOG: &str = "/run/agentos/flight.jsonl";
     let open_log = || {
         OpenOptions::new()
@@ -80,7 +85,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             return Err(error.into());
         }
-        while let Some(item) = events.next() {
+        // Sample even if producers keep the ring continuously readable.
+        for _ in 0..1024 {
+            let Some(item) = events.next() else { break };
             if item.len() != size_of::<Event>() {
                 return Err("invalid trace record".into());
             }
@@ -106,6 +113,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             log.write_all(line.as_bytes())?;
             bytes += line.len() as u64;
+        }
+        let total = lost.get(&0, 0)?.iter().sum::<u64>();
+        if total != reported {
+            fs::write("/run/agentos/flight.tmp", total.to_string())?;
+            fs::rename("/run/agentos/flight.tmp", LOSS)?;
+            reported = total;
         }
     }
 }

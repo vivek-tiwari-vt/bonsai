@@ -1,0 +1,10 @@
+{
+  "machine": "aarch64",
+  "platform": "darwin",
+  "hostBytes": 8589934592,
+  "version": "QEMU emulator version 11.2.0",
+  "accel": "hvf",
+  "kernel": "c6e1810394bf830f41d870e5eb0bddd28619291d7d38c8fe02ad288237a47fad",
+  "root": "360229403e200889c6a7dba3e8da8fa93a56da3040380887f2d0cdaad6150429",
+  "preparationMs": 52.967957999999996
+}

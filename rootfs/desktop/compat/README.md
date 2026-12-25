@@ -41,3 +41,27 @@ All non-Nix inputs are single filenames under `/workspace`. Each app uses `.bons
 `doctor` checks for external tools. Native and AppImage use the guest's executable loader, so their checks cannot confirm that a particular binary will work. The default extension omits Flatpak, Nix, Wine, and Proton. The test in `tests/compat/probe.sh` installs BusyBox, Foot, Mousepad and NetSurf GTK in one branch. It opens a terminal and checks the editor and browser windows using an offline HTML page before promoting and rolling back the workspace. Windows applications require separate checks.
 
 Run `make verify-compat` for the guest install, promotion, and rollback tests. Separately, `tests/compat/packages.sh` uses Podman and network access to install Nix and Flatpak tools in a disposable Alpine container. It creates local fixtures, launches a Nix store program and verifies that a Flatpak bundle registers only in its app prefix. This check omits the Flatpak platform and GUI launch. Restricted containers may report denied bubblewrap mounts during registration.
+
+## Verify Windows command-line compatibility
+
+On an ARM64 host with Rust (including `rust-lld`), clang and OpenSSL, run
+`make ACCEL=hvf verify-wine` or select `ACCEL=kvm` on Linux. Use a separate
+build directory for each CPU architecture. The test downloads Wine from
+Alpine, checks the machine type of its Windows command interpreter and
+packs a separate read-only disk. The headless image contains no Wine files.
+
+The [probe](../../../tests/compat/wine-probe.sh) checks the guest clock and
+`/dev/ntsync` before launching Wine. A cold boot at the Unix epoch can
+prevent Wine's initial DOS drive lookup. The QEMU ARM profile uses the
+PL031 clock. The test installs Wine's ARM64 `cmd.exe` using the branch
+launcher and invokes a [Windows utility](../../../tests/compat/wincheck.c)
+compiled on the host. It uses CreateFileW and WriteFile to leave a
+receipt. The test checks branch isolation, promotes the prefix and receipt,
+then rolls both back.
+
+The VM has 2 GiB of RAM with a 1 GiB session limit during Wine startup.
+The workspace is memory-backed. Keep space for the prefix even after
+the process exits. A passing test covers these ARM64 console applications.
+It cannot establish x86 translation, graphical acceleration, game or
+Proton compatibility. Device presence alone does not establish that Wine
+used NTSYNC on any particular call.

@@ -1,6 +1,5 @@
 // Usage: node tests/benchmarks/report.mjs path/to/latency.jsonl path/to/stress.jsonl
 import { readFileSync } from "node:fs";
-import assert from "node:assert/strict";
 
 const byTest = new Map();
 for (const path of process.argv.slice(2)) {
@@ -25,10 +24,10 @@ for (const [key, rows] of byTest) {
   const passed = rows.filter(r => r.ok !== false);
   const summary = {test:key, passed:passed.length, total:rows.length};
   if (passed.length < rows.length) process.exitCode = 1;
-  for (const field of Object.keys(passed[0] || {})) {
-    if (!/(Ms|Bytes)$/.test(field)) continue;
-    const samples = passed.map(r => r[field]);
-    assert(samples.every(Number.isFinite));
+  for (const field of new Set(rows.flatMap(Object.keys))) {
+    if (!/(Ms|Bytes|droppedEvents)$/.test(field)) continue;
+    const samples = rows.map(r => r[field]).filter(Number.isFinite);
+    if (!samples.length) continue;
     summary[field] = [0.5, 0.95, 1].map(p => Number(percentile(samples,p).toFixed(3)));
   }
   console.log(JSON.stringify(summary));

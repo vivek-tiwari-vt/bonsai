@@ -61,6 +61,7 @@ export async function workstation(client, call) {
     throw new Error("Session barrier timed out");
   }
   const active = await inspectUntil(job => job.running && job.stdout.includes("ready"));
+  const allReadyMs = performance.now() - start;
   assert.equal(new Set(active.map(job => job.cgroup)).size, 5);
   const overheadBytes = (await memory()) - idleBytes;
   assert(overheadBytes < 100_000_000, String(overheadBytes));
@@ -68,7 +69,8 @@ export async function workstation(client, call) {
   const finished = await inspectUntil(job => !job.running);
   assert.deepEqual(finished.map(j => j.exit_code), [0, 1, 0, 1, 1]);
   assert.match(finished[2].stderr, /egress denied/);
-  const {events} = await call("sys.flight.logs", { cgroup: active[2].cgroup, limit: 100 });
+  const {events, guest_dropped_events} = await call("sys.flight.logs", { cgroup: active[2].cgroup, limit: 100 });
+  assert.equal(guest_dropped_events, 0);
   assert(events.some(e => e.op === "connect" && e.target === "192.0.2.1:443"));
   assert(events.some(e => e.op === "unlink" && e.target.endsWith("test.sh")));
   const discard = performance.now();
@@ -94,7 +96,7 @@ export async function workstation(client, call) {
   // Model-independent comparison to the spec's low-end 5,000-token assumption.
   // This is a payload budget, not a measured screenshot or provider bill.
   assert(semanticTokens <= 750, String(semanticTokens));
-  console.log(JSON.stringify({idleBytes, branchMs, overheadBytes, discardMs, deniedBranch: 3,
+  console.log(JSON.stringify({idleBytes, branchMs, allReadyMs, overheadBytes, discardMs, deniedBranch: 3,
     semanticTokens, semanticBytes: Buffer.byteLength(JSON.stringify(final)), receipt: content.trim()}));
   await call("sys.mode.set", { mode: "headless" });
   assert(!(await client.listTools()).tools.some(t => t.name.startsWith("sys.ui.")));

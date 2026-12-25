@@ -48,6 +48,9 @@ arguments return protocol errors. A failed command returns a tool result with
   `sys.proc.memory` returns guest total, available and used bytes.
 - `sys.flight.logs` reads up to 100 matching recent events within the last
   64 KiB of the kernel recorder's log. The cgroup ID can filter the results.
+  `guest_dropped_events` is the latest sum of failed eBPF ring writes on
+  all CPUs since the recorder started. This count applies to the whole
+  guest even with a filter. It excludes log rotation and uninstrumented calls.
 - `sys.pkg.attach`, `sys.pkg.detach` and `sys.pkg.list` manage up to 16 named
   workspace tool directories. Use `{"name":"demo","branch":"b12-0"}` to
   attach an existing `/workspace/tools/demo/bin` on a branch. Omit `branch`

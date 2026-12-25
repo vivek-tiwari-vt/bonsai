@@ -237,7 +237,10 @@ fn flight(args: &Value) -> Result<Value> {
         }
     }
     events.drain(..events.len().saturating_sub(limit));
-    Ok(json!({"events":events}))
+    let dropped = std::fs::read_to_string("/run/agentos/flight.dropped")?
+        .parse::<u64>()
+        .map_err(Error::other)?;
+    Ok(json!({"events":events,"guest_dropped_events":dropped}))
 }
 
 fn ui(name: &str, args: &Value) -> Result<Value> {
