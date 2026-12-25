@@ -4,10 +4,12 @@ Bonsai runs agent commands in disposable Linux workspaces. A static Rust init bo
 
 **Experimental software. Use a disposable VM with trusted operators.** Both the serial console and the MCP bridge grant operator control. The guest NIC is disconnected. No host directory is mounted in the guest. Workspaces and checkpoints vanish at power-off unless you attach a private workspace disk. Use a separate VM for each trust domain. The developer tools, model data, desktop and test harness are optional.
 
-[Benchmarks and methodology](docs/benchmarks/v7/README.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
+[Benchmarks and methodology](docs/benchmarks/v8/README.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
 
 ## Work with multiple agents
 
+- [Reserve CPU and redistribute spare capacity](docs/scheduler.md) across processes, including during model calls. [Budget local inference](docs/inference.md#budget-inference-by-agent) by agent, priority, slots, tokens, spend and reported GPU allocation.
+- [Grant access to sealed context and preload likely tools](docs/sharing.md). Readers share immutable guest pages. Only the operator can grant new access.
 - [Rewind a task](docs/timeline.md) on Firecracker, including live process memory and a volatile workspace.
 - [Run related tests first, save a task across reboots or try alternatives in parallel](docs/workflows.md). Promotion requires a trusted choice. All tests still run.
 - [Freeze runaway jobs](crates/mcp-sysbus/README.md#stop-runaway-jobs) on elapsed time, output volume or repeated lines.
@@ -18,7 +20,7 @@ Bonsai runs agent commands in disposable Linux workspaces. A static Rust init bo
 - [Share a local model](docs/inference.md) and optionally reuse exact replies. A dedicated llama.cpp engine can reuse a common prompt prefix across different questions within one trusted project.
 - [See the desktop](docs/bonsai-desktop.png). Run `make ACCEL=hvf desktop-preview` to reproduce the screenshot of a disposable virtual display. Headless is the default.
 
-Every isolated job inherits a syscall filter and closes extra descriptors on exec. PID 1 restricts kernel log and address access, unprivileged BPF and unsafe link operations before starting services. The trusted operator console, broker, editor and model controller have different privileges from jobs. Keep secrets off shared disks and review any output before using it.
+Every isolated job inherits a syscall filter and closes extra descriptors on exec except for an explicitly granted sealed context file. PID 1 restricts kernel log and address access, unprivileged BPF and unsafe link operations before starting services. The trusted operator console, broker, editor and model controller have different privileges from jobs. Keep secrets off shared disks and review any output before using it.
 
 ## Boot
 
@@ -88,7 +90,7 @@ make verify-integrated
 
 For a trusted MCP host, set the stdio command to `node` with the absolute path of [tools/mcp-vm.mjs](tools/mcp-vm.mjs) as its only argument. Pass `ACCEL` and, if needed, `QEMU` to the launcher. It starts a fresh VM and relays JSON-RPC over a dedicated VirtIO port. Closing the connection shuts down that VM. A client may also connect inside the trusted guest through `/run/agentos/mcp.sock`.
 
-Start with `sys.state.checkpoint` and `sys.state.branch`. Use `sys.proc.spawn` with an absolute guest program path, a branch ID and an idle timeout. Idle jobs freeze after 500 ms by default. `sys.proc.inspect` reads resource usage and trailing logs. `sys.proc.wake` resumes the job and renews its lease. Complete or stop active sessions before publishing branch state. The default bus permits eight live jobs. Set `MAX_JOBS` between 1 and 128 at VM launch. Reserve enough guest RAM for the aggregate workload. A shared supervisor and per-session limits do not prevent global resource exhaustion.
+Start with `sys.state.checkpoint` and `sys.state.branch`. Use `sys.proc.spawn` with an absolute guest program path, a branch ID and an idle timeout. Idle jobs freeze after 500 ms by default. `sys.proc.inspect` reads resource usage and trailing logs. `sys.proc.wake` resumes the job and renews its lease. Complete or stop active sessions before publishing branch state. The default bus permits eight live jobs. Set `MAX_JOBS` between 1 and 512 at VM launch. Reserve enough guest RAM for the aggregate workload. A shared supervisor and per-session limits do not prevent global resource exhaustion.
 
 For managed jobs, inspect `sys.proc.memory` before scheduling. By default each job reserves 8 MiB with a 64 MiB cap. An explicit `memory_limit_bytes` reserves the full cap unless you set a smaller `memory_request_bytes`. Frozen jobs retain reservations. Admission accounts for available RAM, remaining reservations and system headroom. A smaller request allows overcommit.
 
@@ -168,6 +170,9 @@ Run the commands below with the selected host accelerator exported. `make verify
 | `make verify-context verify-select verify-inference` | File transfer, search, regression checks, selection and a local model server fixture |
 | `make verify-cache verify-skills` | Shared dependency mounts and an offline static scanner with pinned dependencies. Initial installation requires downloads |
 | `make verify-attachments` | Attach dependencies, model data, desktop, writable workspace and MCP together, then verify recovery |
+| `make verify-scheduler verify-shared verify-predict` | Check adaptive CPU controls, sealed grants and file preloading |
+| `make verify-indexed verify-transfer` | Measure incremental queries and full-payload file transfer |
+| `make stress-capacity` | Run 512 shell workers on four vCPUs with 2 GiB of RAM |
 | `make benchmark-compression` | Compare five SquashFS settings on the same files |
 | `make verify-kvm-runner` | Firecracker controller fixture. See [native measurements](docs/kvm.md) for hardware requirements |
 | `make verify-http` | Node HTTP client through a granted Unix socket and policy denials |

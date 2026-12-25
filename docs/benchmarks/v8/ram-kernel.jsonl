@@ -1,0 +1,10 @@
+{"kind":"strict","round":1,"vmm":"fixed-hvf","shellMs":33.873,"mcpMs":32.734,"setupDoneMs":27.692,"initMs":0.488,"usedBytes":14049280,"hostRssBytes":39796736,"vmmMainMs":4.334,"vmmInitMs":6.608,"ok":true}
+{"kind":"strict","round":2,"vmm":"fixed-hvf","shellMs":31.009,"mcpMs":30.057,"setupDoneMs":26.249,"initMs":0.242,"usedBytes":14045184,"hostRssBytes":26738688,"vmmMainMs":3.339,"vmmInitMs":5.543,"ok":true}
+{"kind":"strict","round":3,"vmm":"fixed-hvf","shellMs":31.078,"mcpMs":30.012,"setupDoneMs":26.187,"initMs":0.235,"usedBytes":14041088,"hostRssBytes":39780352,"vmmMainMs":4.284,"vmmInitMs":6.592,"ok":true}
+{"kind":"strict","round":4,"vmm":"fixed-hvf","shellMs":30.009,"mcpMs":29.036,"setupDoneMs":25.195,"initMs":0.239,"usedBytes":14045184,"hostRssBytes":39780352,"vmmMainMs":3.237,"vmmInitMs":5.559,"ok":true}
+{"kind":"strict","round":5,"vmm":"fixed-hvf","shellMs":30.657,"mcpMs":29.695,"setupDoneMs":25.084,"initMs":0.671,"usedBytes":14049280,"hostRssBytes":40796160,"vmmMainMs":3.218,"vmmInitMs":5.538,"ok":true}
+{"kind":"strict","round":1,"vmm":"fixed-hvf","shellMs":37.757,"mcpMs":36.778,"setupDoneMs":32.699,"initMs":0.395,"usedBytes":14024704,"hostRssBytes":41058304,"vmmMainMs":5.867,"vmmInitMs":10.962,"ok":true}
+{"kind":"strict","round":2,"vmm":"fixed-hvf","shellMs":29.987,"mcpMs":29.027,"setupDoneMs":25.022,"initMs":0.397,"usedBytes":14041088,"hostRssBytes":39780352,"vmmMainMs":3.365,"vmmInitMs":5.457,"ok":true}
+{"kind":"strict","round":3,"vmm":"fixed-hvf","shellMs":33.587,"mcpMs":31.945,"setupDoneMs":27.198,"initMs":0.359,"usedBytes":14045184,"hostRssBytes":20447232,"vmmMainMs":4.177,"vmmInitMs":6.365,"ok":true}
+{"kind":"strict","round":4,"vmm":"fixed-hvf","shellMs":46.038,"mcpMs":44.99,"setupDoneMs":40.521,"initMs":0.384,"usedBytes":14057472,"hostRssBytes":28459008,"vmmMainMs":5.582,"vmmInitMs":14.422,"ok":true}
+{"kind":"strict","round":5,"vmm":"fixed-hvf","shellMs":38.364,"mcpMs":35.27,"setupDoneMs":29.819,"initMs":0.269,"usedBytes":13705216,"hostRssBytes":27967488,"vmmMainMs":3.786,"vmmInitMs":5.946,"ok":true}

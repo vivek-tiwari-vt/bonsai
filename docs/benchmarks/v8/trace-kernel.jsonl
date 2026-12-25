@@ -1,0 +1,10 @@
+{"kind":"strict","round":1,"vmm":"fixed-hvf","shellMs":31.467,"mcpMs":30.348,"setupDoneMs":25.89,"initMs":0.289,"usedBytes":14053376,"hostRssBytes":29196288,"vmmMainMs":3.779,"vmmInitMs":8.78,"ok":true}
+{"kind":"strict","round":2,"vmm":"fixed-hvf","shellMs":28.779,"mcpMs":27.763,"setupDoneMs":23.106,"initMs":0.238,"usedBytes":14049280,"hostRssBytes":31080448,"vmmMainMs":3.241,"vmmInitMs":5.474,"ok":true}
+{"kind":"strict","round":3,"vmm":"fixed-hvf","shellMs":26.988,"mcpMs":25.859,"setupDoneMs":21.078,"initMs":0.295,"usedBytes":14041088,"hostRssBytes":40730624,"vmmMainMs":3.17,"vmmInitMs":5.352,"ok":true}
+{"kind":"strict","round":4,"vmm":"fixed-hvf","shellMs":37.783,"mcpMs":36.669,"setupDoneMs":29.432,"initMs":0.74,"usedBytes":14065664,"hostRssBytes":40976384,"vmmMainMs":3.802,"vmmInitMs":7.071,"ok":true}
+{"kind":"strict","round":5,"vmm":"fixed-hvf","shellMs":25.782,"mcpMs":24.424,"setupDoneMs":20.628,"initMs":0.23,"usedBytes":14053376,"hostRssBytes":39714816,"vmmMainMs":3.133,"vmmInitMs":5.247,"ok":true}
+{"kind":"strict","round":1,"vmm":"fixed-hvf","shellMs":26.497,"mcpMs":25.335,"setupDoneMs":21.579,"initMs":0.311,"usedBytes":14045184,"hostRssBytes":40763392,"vmmMainMs":3.034,"vmmInitMs":5.137,"ok":true}
+{"kind":"strict","round":2,"vmm":"fixed-hvf","shellMs":27.718,"mcpMs":26.538,"setupDoneMs":22.701,"initMs":0.234,"usedBytes":14012416,"hostRssBytes":39682048,"vmmMainMs":3.067,"vmmInitMs":5.272,"ok":true}
+{"kind":"strict","round":3,"vmm":"fixed-hvf","shellMs":27.192,"mcpMs":25.808,"setupDoneMs":21.123,"initMs":0.356,"usedBytes":14045184,"hostRssBytes":40763392,"vmmMainMs":3.119,"vmmInitMs":5.289,"ok":true}
+{"kind":"strict","round":4,"vmm":"fixed-hvf","shellMs":25.201,"mcpMs":24.247,"setupDoneMs":20.492,"initMs":0.227,"usedBytes":14053376,"hostRssBytes":39698432,"vmmMainMs":3.145,"vmmInitMs":5.302,"ok":true}
+{"kind":"strict","round":5,"vmm":"fixed-hvf","shellMs":25.512,"mcpMs":24.462,"setupDoneMs":20.73,"initMs":0.232,"usedBytes":14053376,"hostRssBytes":39698432,"vmmMainMs":3.389,"vmmInitMs":5.485,"ok":true}

@@ -1,0 +1,140 @@
+Bonsai v8 verification
+Runtime 99ed328, Apple M2 8 GiB, ARM64 Linux 6.12.123 on macOS HVF.
+The default root contains only static native binaries and the desktop control script.
+The raw measurements in this directory include timing failures.
+
+Build and components
+PASS  make ACCEL=hvf kernel build/ram-kernel check
+PASS  make ACCEL=hvf developer-image
+PASS  cargo test -j1 --locked --workspace and separate ignored full_registry_reaps_completed_jobs
+      29 Linux tests including retention of results pending collection at 128 processes.
+PASS  cargo clippy -j1 --locked -p agentd -p mcp-sysbus --all-targets
+      The Alpine builder needs rust-clippy added in a disposable container.
+      Three existing collapsible-if suggestions at cow-branch/src/diff.rs:96,
+      cow-branch/src/lib.rs:141 and mcp-sysbus/src/tools.rs:353.
+PASS  make ACCEL=hvf verify-codex
+      Offline Codex CLI 0.130.0 help, initialization and local thread list.
+      Used the larger flight-recorder ring and no provider credentials.
+PASS  Three successive scheduling.mjs runs after the stop race fix.
+      96 immediate spawn/stop pairs plus memory profile and admission checks.
+PASS  tests/inference/verify.mjs with loopback providers and budget overload fixtures.
+PASS  Four tests/inference/budget-live.mjs trials against dedicated local Ollama Metal.
+      Live job helper was also checked during development on a 1-vCPU ARM VM.
+      It yielded to 20 millicores, generated seven tokens and cleared its wait.
+PASS  Workspace stress included 9,001 writes, watch exhaustion and live recovery.
+      Independent development check crossed 32.5 seconds of worker inactivity and
+      returned correct data on rebuild. Branch A and B had separate writes.
+PASS  72/72 workload batches and 3/3 larger 512-worker batches. Zero reported drops.
+
+Earlier investigation and retest
+* First shared-reader test requested four default cold memory-profile reservations
+  of 64 MiB in a 128 MiB VM. Admission correctly denied the excess request.
+  The test now configures 8 MiB per reader.
+* The guard marked the approved FD close-on-exec. After privilege drop the session
+  now restores just the checked, sealed, read-only grant. Four readers, release,
+  stale handles, no-grant session and profile telemetry passed.
+* A stop before cgroup population returned session termination pending. The
+  supervisor now retries only for the same unreaped job. Regression passed.
+* One pre-optimization strict QEMU launch took 105.143 ms. The main suite passed
+  after optimizing trace_events.o. The independent install trials retain misses.
+* Code review found pending results could be evicted by a concurrent launch,
+  and a rejected predictor request could extend the previous transition.
+  Both have regression coverage.
+
+Committed runtime follow-up
+PASS  make -k -o image -o developer-image -o builder ACCEL=hvf verify verify-http verify-compact verify-attachments
+      The root and developer images were already rebuilt. The tested headless
+      image matched the separate Linux test build byte-for-byte.
+PASS  Direct HVF console validation with malformed images, RTC and serial checks.
+PASS  100 installed QEMU strict and 100 installed direct HVF strict launches.
+FAIL  Strict full fresh installation gate. 3 misses alone, 19 under default load
+      and 4 under utility load. All measured attempts are in the raw data.
+
+Linux test extract
+test egress::tests::translates_only_a_bounded_single_get ... ok
+test storage::malformed_catalog_is_never_reinitialized ... ok
+test diff::tests::summary_omits_contents_checks_same_size_and_reports_cutoff ... ok
+test workspace::tests::atomic_json_patch_and_escape_rejection ... ok
+test workspace::context::tests::batch_and_live_context_stay_in_tree ... ok
+test workspace::context::tests::batch_reopens_each_leaf_and_bounds_total_bytes ... ok
+test workspace::tests::indexed_search_tracks_changes_and_rejects_invalid_sources ... ok
+test workspace::worker::bounded_frames_cannot_mix_transfer_and_search ... ok
+test workspace::tests::package_paths_cannot_escape_the_selected_workspace ... ok
+test workspace::context::indexed::tests::real_events_keep_results_in_live_order_and_never_follow_replacements ... ok
+test jobs::breaker::repeated_output_spans_reads_and_resets ... ok
+test jobs::memory::tests::charges_only_unconsumed_reservations_and_keeps_headroom ... ok
+test jobs::memory::tests::bounds_reservations_even_if_charged_memory_is_reclaimable ... ok
+test jobs::job_limits_are_bounded ... ok
+test jobs::memory::tests::forecasts_pad_peaks_and_preserve_explicit_limits ... ok
+test jobs::memory::tests::measures_guest_memory_in_bytes ... ok
+test jobs::pid::only_the_direct_namespace_init_matches ... ok
+test tests::bounded_framing ... ok
+test jobs::scheduler::tests::weighted_slack_is_bounded_and_redistributed_after_saturation ... ok
+test tests::published_socket_accepts_early_clients_and_rejects_replacement ... ok
+test tests::capability_grants_and_desktop_modes_are_typed ... ok
+test tools::compact_keeps_task_after_input_changes ... ok
+test shared::grants_are_scoped_and_immutable ... ok
+test tests::live_socket_protocol ... ok
+test tests::observes_kernel_events_instead_of_requested_flag ... ok
+test tests::requires_pause_before_snapshot_and_reports_failure ... ok
+test timeline_refuses_stale_and_unsafe_snapshots_before_resume ... ok
+test branches_from_one_full_snapshot_or_reports_the_failed_stage ... ok
+test jobs::full_registry_reaps_completed_jobs ... ok
+
+Selected VM and integration checks
+shell_ready_ms=87.197 mcp_ready_ms=86.085 launch_to_init_done_ms=82.064 init_us=316 guest_used_bytes=13422592 host_rss_kib=55088
+AGENTOS_BRANCH_OK
+shell_ready_ms=40.840 mcp_ready_ms=39.597 launch_to_init_done_ms=35.223 init_us=362 guest_used_bytes=13373440 host_rss_kib=37392
+BONSAI_GRANT_OK
+AGENTOS_SECURITY_OK
+shell_ready_ms=49.317 mcp_ready_ms=47.572 launch_to_init_done_ms=43.222 init_us=403 guest_used_bytes=14704640 host_rss_kib=58832
+AGENTOS_MCP_OK
+shell_ready_ms=41.615 mcp_ready_ms=40.060 launch_to_init_done_ms=35.542 init_us=357 guest_used_bytes=13385728 host_rss_kib=55888
+{"tools":33,"branches":5,"spawnMs":0.5314579999999864,"frozenCpuDeltaUs":0,"wakeUs":60}
+AGENTOS_MODELS_OK
+shell_ready_ms=54.367 mcp_ready_ms=52.991 launch_to_init_done_ms=48.389 init_us=767 guest_used_bytes=16502784 host_rss_kib=50448
+agentos# BONSAI_DESKTOP_GUARD_OK
+BONSAI_DESKTOP_ISOLATION_OK
+AGENTOS_GTK_EDITOR_OK
+BONSAI_BROWSER_ISOLATION_OK
+BONSAI_EDITOR_ISOLATION_OK
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=87.907 mcp_ready_ms=83.991 launch_to_init_done_ms=78.825 init_us=415 guest_used_bytes=18284544 host_rss_kib=69744
+BONSAI_IMAGE_GUARD_OK
+AGENTOS_COMPAT_OK
+shell_ready_ms=50.440 mcp_ready_ms=48.417 launch_to_init_done_ms=43.556 init_us=370 guest_used_bytes=18026496 host_rss_kib=70128
+{"tools":33,"branches":5,"spawnMs":0.644249999999829,"frozenCpuDeltaUs":0,"wakeUs":87}
+{"crashRestarts":3,"sdkSync":true,"checkpoint":true,"pendingBranch":true,"promotion":true,"whiteout":true,"rollback":true,"exclusive":true,"refusedCorruptDisk":true}
+{"reservation":62914560,"frozenAvailable":28114944,"deniedWhileFrozen":2,"reclaimed":true}
+BONSAI_CONTEXT_OK
+{"winner":3,"elapsedMs":40.642874999999975,"isolatedChecks":true,"testEditsRejected":true,"rollback":true,"timeout":true,"noWinner":true,"regressionReproduced":true,"redundantEditSkipped":true,"baselineTimeout":true}
+{"kind":"inference-fixture","burst":128,"queued":32,"busy":96,"ok":true}
+BONSAI_INFERENCE_OK
+{"kind":"reservations","vcpus":1,"floors":[200,100],"effective":[325,475],"elapsedMs":1502.001333,"used":[330,478],"ok":true}
+BONSAI_SHARED_OK
+{"kind":"predict","elapsedMs":7.709958,"program":"/bin/sh","hits":2,"total":2,"files":2,"ok":true}
+BONSAI_INDEXED_OK
+BONSAI_JOB_GUARD_OK
+BONSAI_HTTP_OK
+BONSAI_DEPS_WITH_WORKSPACE_OK
+BONSAI_ALL_DISKS_OK
+{"crashRestarts":3,"sdkSync":true,"checkpoint":true,"pendingBranch":true,"promotion":true,"whiteout":true,"rollback":true,"exclusive":true,"refusedCorruptDisk":true}
+BONSAI_HVF_CONSOLE_OK
+
+PASS  TCG software boot and Firecracker on emulated ARM KVM. Functional checks only.
+agentos# AGENTOS_PROBE_OK
+shell_ready_ms=1947.059 mcp_ready_ms=1871.646 launch_to_init_done_ms=1689.186 init_us=43371 guest_used_bytes=13279232 host_rss_kib=123128
+firecracker-1.18.0-r1.apk: OK
+KVM device present
+live FC_WORKER_BLOCKED
+live FC_CAPTURE_before
+live FC_CAPTURE_after
+live FC_SOURCE_ADVANCED
+after FC_REWOUND_after
+before FC_REWOUND_before
+BONSAI_TIMELINE_OK
+BONSAI_FIRECRACKER_OK
+
+PASS  Installed direct launcher and kernel with 100 fresh guest roots under load.
