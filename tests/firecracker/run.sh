@@ -68,6 +68,12 @@ launch source
 "$ctl" "$dir/source.sock" start "$kernel" "$root"
 expect source 'agentos# '
 check source 'test -S /run/agentos/mcp.sock && test ! -e /sys/class/net/eth0 && claim=in_ram && echo retained > /workspace/probe' SOURCE_READY
+if [ "$(uname -m)" = x86_64 ]; then
+    # Require kernel evidence. A requested command-line option can fall back.
+    check source 'read -r state < /sys/devices/system/cpu/vulnerabilities/retbleed && echo RETBLEED_STATUS="$state"' CPU_STATUS
+    grep 'RETBLEED_STATUS=' "$dir/source.log"
+    grep -Eq 'RETBLEED_STATUS=(Not affected|Mitigation: )' "$dir/source.log" || exit 1
+fi
 if [ "${FC_BOOT_PROFILE:-}" = 1 ]; then
     # Only collect timings from this separate diagnostic VM, outside benchmarks.
     check source 'dmesg' KERNEL_LOG

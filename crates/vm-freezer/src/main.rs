@@ -174,8 +174,18 @@ fn start(socket: &str, kernel: &str, root: &str) -> io::Result<()> {
     let mut boot_args = String::from(
         "console=ttyS0 reboot=k panic=1 rootfstype=squashfs init=/sbin/agentd quiet pty.legacy_count=0 bonsai.console=pipe",
     );
-    if cfg!(target_arch = "x86_64") {
+    #[cfg(target_arch = "x86_64")]
+    {
         boot_args.push_str(" pci=off i8042.nokbd i8042.noaux 8250.nr_uarts=1");
+        // Nested Intel KVM can expose a retpoline guest without IBRS. Ask
+        // Linux for call-depth tracking there. Preserve AMD's automatic choice.
+        let vendor = std::arch::x86_64::__cpuid(0);
+        if vendor.ebx.to_le_bytes() == *b"Genu"
+            && vendor.edx.to_le_bytes() == *b"ineI"
+            && vendor.ecx.to_le_bytes() == *b"ntel"
+        {
+            boot_args.push_str(" retbleed=stuff");
+        }
     }
     request(
         socket,
