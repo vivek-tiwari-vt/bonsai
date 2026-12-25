@@ -64,6 +64,19 @@ check() {
     expect "$1" "FC_$3"
 }
 
+if [ "${FC_BOOT_PROFILE:-}" = 1 ]; then
+    # Profile a separate kernel. Keep the ordinary source and its clones clean.
+    launch profile
+    "$ctl" "$dir/profile.sock" start-profile "$kernel" "$root"
+    expect profile 'agentos# '
+    check profile 'dmesg | grep "initcall .* returned .* after .* usecs"' INITCALL_LOG
+    awk '/initcall .* returned .* after [0-9]+ usecs/ {
+        count++
+        if ($(NF-1)+0 >= 500) print "guest_initcall", $0
+    } END { if (!count) exit 1; print "guest_initcalls=" count }' "$dir/profile.log"
+    stop_vms
+fi
+
 launch source
 "$ctl" "$dir/source.sock" start "$kernel" "$root"
 expect source 'agentos# '

@@ -42,7 +42,7 @@ fn exit_event(child: &Child) -> Option<OwnedFd> {
     }
 }
 
-fn wait_for_exit(event: &OwnedFd) -> bool {
+fn wait_for_exit(event: &OwnedFd, timeout_ms: i32) -> bool {
     let mut watch = libc::pollfd {
         fd: event.as_raw_fd(),
         events: libc::POLLIN,
@@ -50,7 +50,23 @@ fn wait_for_exit(event: &OwnedFd) -> bool {
     };
     // SAFETY: One valid pollfd. Check breakers and refresh the lease at
     // least twice per minimum 50 ms idle window, even on long commands.
-    unsafe { libc::poll(&mut watch, 1, 20) >= 0 }
+    unsafe { libc::poll(&mut watch, 1, timeout_ms) >= 0 }
+}
+
+fn transient_kill_error(error: &Error) -> bool {
+    // agentd removes the group just before exit. Removal before open gives
+    // ENOENT, while removal between open and write can give ENODEV.
+    error.kind() == ErrorKind::NotFound || error.raw_os_error() == Some(libc::ENODEV)
+}
+
+#[test]
+fn only_retry_missing_or_removed_cgroups() {
+    for code in [libc::ENOENT, libc::ENODEV, libc::EACCES, libc::EIO] {
+        assert_eq!(
+            transient_kill_error(&Error::from_raw_os_error(code)),
+            matches!(code, libc::ENOENT | libc::ENODEV)
+        );
+    }
 }
 
 fn drain(mut streams: Streams, repeat: u64) {
@@ -600,7 +616,7 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
         let start = Instant::now();
         let mut delay = Duration::from_micros(200);
         loop {
-            if !event.as_ref().is_some_and(wait_for_exit) {
+            if !event.as_ref().is_some_and(|fd| wait_for_exit(fd, 20)) {
                 thread::sleep(delay);
                 delay = (delay * 2).min(Duration::from_millis(5));
             }
@@ -662,15 +678,18 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
                 // Retry until the same unreaped supervisor releases its lease.
                 let kill = group.join("cgroup.kill");
                 let _retained = job.retained.clone();
+                let event = exit_event(&job.child);
                 let start = Instant::now();
                 loop {
                     if let Err(error) = fs::write(&kill, "1")
-                        && error.kind() != std::io::ErrorKind::NotFound
+                        && !transient_kill_error(&error)
                     {
                         return Err(error);
                     }
                     drop(jobs);
-                    thread::sleep(Duration::from_millis(1));
+                    if !event.as_ref().is_some_and(|fd| wait_for_exit(fd, 1)) {
+                        thread::sleep(Duration::from_millis(1));
+                    }
                     jobs = registry.lock().unwrap();
                     job = jobs
                         .jobs

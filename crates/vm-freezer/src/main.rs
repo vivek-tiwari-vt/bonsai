@@ -161,7 +161,7 @@ fn immutable_root(root: &str) -> io::Result<(u64, u64, u64, i64, i64)> {
     Ok(identity(&meta))
 }
 
-fn start(socket: &str, kernel: &str, root: &str) -> io::Result<()> {
+fn start(socket: &str, kernel: &str, root: &str, profile: bool) -> io::Result<()> {
     let original = immutable_root(root)?;
     if !Path::new(kernel).is_file() || fs::canonicalize(kernel)? != Path::new(kernel) {
         return Err(Error::other("use the absolute canonical guest kernel path"));
@@ -174,12 +174,11 @@ fn start(socket: &str, kernel: &str, root: &str) -> io::Result<()> {
     )?;
     // The x86 microVM uses VirtIO MMIO and one UART. Avoid probing
     // legacy keyboard controllers, additional UARTs and the unused PCI bus.
-    let boot_args = String::from(
+    let mut boot_args = String::from(
         "console=ttyS0 reboot=k panic=1 rootfstype=squashfs init=/sbin/agentd quiet pty.legacy_count=0 bonsai.console=pipe",
     );
     #[cfg(target_arch = "x86_64")]
-    let boot_args = {
-        let mut boot_args = boot_args;
+    {
         boot_args.push_str(" pci=off i8042.nokbd i8042.noaux 8250.nr_uarts=1");
         // Nested Intel KVM can expose a retpoline guest without IBRS. Ask
         // Linux for call-depth tracking there. Preserve AMD's automatic choice.
@@ -190,8 +189,12 @@ fn start(socket: &str, kernel: &str, root: &str) -> io::Result<()> {
         {
             boot_args.push_str(" retbleed=stuff");
         }
-        boot_args
-    };
+    }
+    // The extra printk traffic changes boot time. Only a separate diagnostic
+    // launch may enable it, never a timed start or a restored snapshot.
+    if profile {
+        boot_args.push_str(" initcall_debug log_buf_len=512K");
+    }
     request(
         socket,
         "PUT",
@@ -324,7 +327,8 @@ fn execute(args: &[&str]) -> io::Result<()> {
             timeline::checkpoint(socket, root, store, label)
         }
         [socket, "rewind", root, store, label] => timeline::rewind(socket, root, store, label),
-        [socket, "start", kernel, root] => start(socket, kernel, root),
+        [socket, "start", kernel, root] => start(socket, kernel, root, false),
+        [socket, "start-profile", kernel, root] => start(socket, kernel, root, true),
         [socket, op @ ("pause" | "resume")] => {
             let state = if *op == "pause" { "Paused" } else { "Resumed" };
             request(socket, "PATCH", "/vm", json!({"state":state}))?;
@@ -347,7 +351,7 @@ fn execute(args: &[&str]) -> io::Result<()> {
             branch(source, root, state, memory, targets)
         }
         _ => Err(Error::other(
-            "usage: vm-freezer timeline STORE or vm-freezer SOCKET start KERNEL ROOT|pause|resume|full STATE MEMORY|diff STATE MEMORY|restore STATE MEMORY|branch ROOT STATE MEMORY TARGET...|checkpoint ROOT STORE LABEL|rewind ROOT STORE LABEL",
+            "usage: vm-freezer timeline STORE or vm-freezer SOCKET start KERNEL ROOT|start-profile KERNEL ROOT|pause|resume|full STATE MEMORY|diff STATE MEMORY|restore STATE MEMORY|branch ROOT STATE MEMORY TARGET...|checkpoint ROOT STORE LABEL|rewind ROOT STORE LABEL",
         )),
     }
 }
