@@ -1,5 +1,5 @@
 // Wrap the existing strict gate so every attempt, including errors, becomes a sample.
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -21,7 +21,10 @@ if (install) assert(process.platform === "darwin" && (fixed || process.env.QEMU)
 for (let round = 1; round <= runs; round++) {
   if (round > 1 && interval) await wait(interval);
   const env = {...process.env, BOOT_RUNS:"1", BONSAI_BENCH_READY:"1"};
+  // Only the selected profile can request staging for this attempt.
+  for (const key of ["BONSAI_HVF","QEMU","KERNEL","ROOTFS_IMAGE"]) delete env["BONSAI_SOURCE_"+key];
   let dir;
+  let expectedFiles=0;
   const stageStart = performance.now();
   if (install) {
     dir = mkdtempSync(fixed ? "build/install-" : "build/qemu-small/install-");
@@ -32,6 +35,8 @@ for (let round = 1; round <= runs; round++) {
         assert(!sources.some(src=>basename(src)===basename(file)), "Duplicate install filename");
         sources.push(file);
         env[key] = dir+"/"+basename(file);
+        env["BONSAI_SOURCE_"+key] = file;
+        expectedFiles++;
       }
       if (install === "1") {
         const key = fixed ? "BONSAI_HVF" : "QEMU";
@@ -39,9 +44,6 @@ for (let round = 1; round <= runs; round++) {
       }
       if (install !== "guest") stage("KERNEL",process.env.KERNEL || (fixed ? "build/ram-kernel" : "build/kernel"));
       stage("ROOTFS_IMAGE",process.env.ROOTFS_IMAGE || "build/rootfs.squashfs");
-      // Optional A/B trial. Only the signed executable gets an ordinary copy.
-      if (copyVmm) execFileSync("/bin/cp",[sources.shift(),dir]);
-      execFileSync("/bin/cp",["-c",...sources,dir]);
     } catch (error) {
       rmSync(dir,{recursive:true,force:true});
       throw error;
@@ -54,8 +56,12 @@ for (let round = 1; round <= runs; round++) {
   });
   if (dir) proc.once("close", () => rmSync(dir,{recursive:true,force:true}));
   const exited = once(proc, "close");
-  let diagnostic = "";
-  proc.stderr.on("data", data => { diagnostic = (diagnostic + data).slice(-512); });
+  let markers = "", tail = "";
+  proc.stderr.on("data", data => {
+    // Keep early entry timestamps even if a long error follows.
+    if (markers.length<2048) markers = (markers + data).slice(0,2048);
+    tail = (tail + data).slice(-512);
+  });
   const row = {kind:"strict", round, startedAt, stageMs};
   if (fixed) row.vmm = "fixed-hvf";
   if (copyVmm) row.vmmCopy = true;
@@ -73,6 +79,18 @@ for (let round = 1; round <= runs; round++) {
     row.hostRssBytes = Number(values.host_rss_kib)*1024;
   }
   const [code] = await exited;
+  const diagnostic=markers.length===2048 ? markers+"\n"+tail : markers;
+  const staged = diagnostic.match(/staged=(\d+) stage_ms=([\d.]+)/);
+  if (staged) {
+    row.stagedFiles=Number(staged[1]);
+    row.stageMs+=Number(staged[2]);
+  }
+  const origin = diagnostic.match(/hvf_origin_ns=(\d+)/);
+  const entry = diagnostic.match(/hvf_entry_ns=(\d+) hvf_cpu_ns=(\d+)/);
+  if (origin && entry) {
+    row.entryMs = Number(BigInt(entry[1])-BigInt(origin[1]))/1e6;
+    row.entryCpuMs = Number(entry[2])/1e6;
+  }
   const trace = diagnostic.match(/vmm_main_ms=([\d.]+) vmm_init_ms=([\d.]+)/);
   if (trace) {
     const spawned = diagnostic.match(/spawn_ms=([\d.]+)/);
@@ -80,7 +98,8 @@ for (let round = 1; round <= runs; round++) {
     row.vmmMainMs = Number(trace[1]);
     row.vmmInitMs = Number(trace[2]);
   }
-  row.ok = code === 0 && row.endToEndMs >= row.shellMs && row.shellMs < 100 && row.mcpMs < 100;
+  row.ok = code === 0 && (row.stagedFiles??0)===expectedFiles &&
+    row.endToEndMs >= row.shellMs && row.shellMs < 100 && row.mcpMs < 100;
   if (!row.ok) {
     process.exitCode = 1;
     console.error("Boot",round,diagnostic.trim());

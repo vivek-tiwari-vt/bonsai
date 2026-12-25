@@ -8,6 +8,17 @@ On x86_64, use Firecracker with ACPI support. The guest discovers VirtIO MMIO de
 
 Both microVM kernels compile the trace event formatter for speed while retaining tracing. The x86_64 base kernel also uses `-O2` for the [call-depth tracking](https://github.com/torvalds/linux/blob/v6.12/arch/x86/kernel/callthunks.c), instruction decoding and patching objects used during startup. The rest of the kernel retains the size-optimized defaults. The builder [strips unneeded link symbols](https://sourceware.org/binutils/docs/binutils/objcopy.html) from the Firecracker copy, checks the entry point and load and note segment headers, and keeps the original ELF in the build cache for debugging. This reduces the file to distribute. Firecracker already skips non-loaded symbol tables when populating guest RAM.
 
+The x86 kernel also optimizes syscall trace metadata and symbol lookup and
+supports x2APIC when available. The controller assembles each HTTP request
+before writing to the Unix socket. Fresh installations request filesystem
+copy-on-write with a regular copy fallback.
+
+The diagnostic run uses `vm-freezer SOCKET start-profile KERNEL ROOT` on
+a separate guest, enables Linux `initcall_debug`, and reports initialization
+calls of at least 500 µs. This logging adds overhead. The timed launches
+and clone source use the ordinary `start` command. Boot log gaps may span
+several drivers or clock changes, so use the per-call records for attribution.
+
 ## Dedicated machine
 
 Run `make benchmark-firecracker-dedicated` on the host. This requires `systemd-detect-virt`, `lscpu`, `free`, `taskset`, `getconf` and at least two allowed logical CPUs. The target checks the host before building and again before benchmarking. Missing KVM, virtualization signals, and unsafe or unknown CPU mitigation reports block a dedicated run. Verify exclusive tenancy independently.

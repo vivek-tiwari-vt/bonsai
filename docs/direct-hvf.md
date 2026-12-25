@@ -20,7 +20,13 @@ images must pass validation before the VM can access guest RAM. An
 identical rebuild preserves the installed file. The strict test uses APFS
 clones of the launcher, kernel and root with new paths on every attempt.
 The benchmark clock starts immediately before launching the host process.
-The separate `stageMs` value covers directory creation and cloning. The
+The separate `stageMs` value covers directory setup and copying inside the
+Rust launcher. It uses Darwin [copyfile](https://github.com/apple-oss-distributions/copyfile/blob/main/copyfile.c)
+with exclusive destinations and forced [clones](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/clonefile.2).
+`VMM_COPY=1 FRESH_INSTALL=1` copies only the executable conventionally
+and still clones both images. The staging test checks distinct files,
+contents, modes, signature validity and rejection of symlinks and existing
+destinations. No separate copy process runs in either mode. The
 `endToEndMs` clock starts before staging and includes the test runner's
 startup and delivery of the shell-ready marker. It excludes the later
 memory probe. Compilation and signing are outside these measurements. A new copy can share
@@ -37,8 +43,12 @@ ACCEL=hvf BONSAI_HVF="$PWD/build/direct-hvf" BONSAI_BOOT_TRACE=1 \
   FRESH_INSTALL=images BOOT_RUNS=100 node tests/benchmarks/boot.mjs
 ```
 
-The first VMM marker is observed by the host reader. It includes process
-creation, runtime startup and scheduling. [Apple's guidance on launch time](https://developer.apple.com/documentation/xcode/reducing-your-app-s-launch-time)
+With `BONSAI_BOOT_TRACE=1`, the launcher and the first statement of the direct
+VMM's `main` sample the same monotonic uptime clock. `entryMs` includes process
+creation, runtime startup and scheduling. `entryCpuMs` is the new process's
+CPU consumption at that point. The two timers have different origins.
+`vmmMainMs` includes the host reader's delivery delay and `vmmInitMs`
+extends through VM setup. [Apple's guidance on launch time](https://developer.apple.com/documentation/xcode/reducing-your-app-s-launch-time)
 describes work before entry into `main`. The marker cannot identify an individual
 cause. The local build uses system libraries and links libfdt statically.
 For public distribution, follow [Apple's Developer ID and notarization process](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/).

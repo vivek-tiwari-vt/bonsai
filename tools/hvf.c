@@ -261,6 +261,13 @@ static void load_root(uint8_t *mem, const char *path) {
 }
 
 int main(int argc, char **argv) {
+    // Same monotonic clock as the launcher. Capture before stdio or HVF setup.
+    uint64_t entry = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    if (getenv("BONSAI_BOOT_TRACE")) {
+        uint64_t cpu = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID);
+        fprintf(stderr, "hvf_entry_ns=%llu hvf_cpu_ns=%llu\n",
+                (unsigned long long)entry, (unsigned long long)cpu);
+    }
     marker("BONSAI_VMM_MAIN");
     if (argc != 3) errx(1, "usage: hvf KERNEL ROOTFS");
     CHECK(pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0));

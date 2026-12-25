@@ -35,7 +35,8 @@ verify-direct-hvf: direct-hvf build/bench
 	    BONSAI_BOOT_TRACE=1 FRESH_INSTALL=1 BOOT_RUNS=$(or $(BOOT_RUNS),100) \
 	    node tests/benchmarks/boot.mjs > build/direct-boots.jsonl || rc=1; \
 	    node tests/benchmarks/report.mjs build/direct-boots.jsonl || rc=1; \
-	    node tests/boot_bench/hvf.mjs || rc=1; exit $$rc
+	    node tests/boot_bench/hvf.mjs || rc=1; \
+	    node tests/boot_bench/stage.mjs || rc=1; exit $$rc
 
 build/workstation-kernel: $(KERNEL_INPUTS) kernel/workstation.config | builder
 	$(ENGINE) run --rm $(MOUNTS) --tmpfs /work:rw,exec,size=3g -e CACHE_DIR=/work -e JOBS=$(or $(JOBS),3) $(BUILDER) kernel/build-kernel.sh workstation

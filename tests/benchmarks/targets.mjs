@@ -39,8 +39,11 @@ function boots(name,samples,fresh) {
     check(name+" end to end <100ms",total===100,total+"/100");
   }
 }
+const nativeStage=existsSync(join(directory,"ordinary.jsonl")) ||
+  existsSync(join(directory,"ordinary2.jsonl")) || rows("fresh").some(r=>Object.hasOwn(r,"stagedFiles"));
 for (const [name,fresh,loaded] of [
   ["qemu"],["qloaded",true,true],["installed"],["fresh",true],
+  ...(nativeStage ? [["ordinary",true,true],["ordinary2",true,true]] : []),
   ["loaded",true,true],["repeat",true,true],["utility",true,true],
   ["root","guest",true],["images","images",true],
 ]) {
@@ -55,6 +58,17 @@ for (const [name,fresh,loaded] of [
   }
   const qemu = name==="qemu" || name==="qloaded";
   assert(series.every(r=>r.kind==="strict" && r.vmm===(qemu?undefined:"fixed-hvf")),name);
+  if (nativeStage) {
+    const copies=fresh===true ? 3 : fresh==="images" ? 2 : fresh==="guest" ? 1 : 0;
+    for (const r of series) {
+      assert.equal(r.vmmCopy,name.startsWith("ordinary") ? true : undefined,name+" copy mode");
+      assert.equal(r.stagedFiles,copies||undefined,name+" staged files");
+      if (copies) assert(positive(r.stageMs) && r.endToEndMs+0.002>=r.stageMs+r.shellMs,name+" staging time");
+      if (!qemu) assert(positive(r.entryMs) && positive(r.entryCpuMs) &&
+        r.entryMs<=r.vmmMainMs+0.002 && r.vmmMainMs<=r.vmmInitMs &&
+        r.vmmInitMs<=r.shellMs,name+" VMM entry timing");
+    }
+  }
   boots(name,series,fresh);
   if (name==="qemu") {
     const p50 = median(series,"shellMs");
@@ -118,6 +132,28 @@ sdk("");
 if (["warm","scheduler","repeat","reuse","transfer"].some(n=>existsSync(join(directory,"direct-"+n+".jsonl")))) {
   sdk("direct-");
   schedule("direct-repeat");
+}
+if (nativeStage) {
+  const paired=rows("paired");
+  assert.equal(paired.length,4);
+  const [a,b]=paired.map(r=>r.image);
+  assert.notEqual(a,b);
+  assert.match(a,/^[a-f0-9]{64}$/);
+  assert.match(b,/^[a-f0-9]{64}$/);
+  for (const [i,r] of paired.entries()) {
+    assert(r.kind==="paired" && r.trial===i+1 && r.direct===true && r.image===[a,b,b,a][i]);
+    assert.equal(r.samples.length,768);
+    for (const name of ["true","write","read"]) {
+      const series=rounds(r.samples.filter(s=>s.name===name),256);
+      assert(series.every(s=>positive(s.elapsedMs)),"invalid paired timing");
+    }
+  }
+  const stops=rows("stop");
+  assert.equal(stops.length,12);
+  for (const count of [96,128]) rounds(stops.filter(r=>r.count===count),6);
+  check("Codex shutdown stress",stops.every(r=>r.ok===true && r.kind==="codex" &&
+    r.droppedEvents===0 && positive(r.readyMs) && r.stoppedMs>=r.readyMs &&
+    (r.count!==128 || r.job129Rejected===true)),stops.length+" batches");
 }
 if (process.argv[3]) {
   const path = join(process.argv[3],"host.json");

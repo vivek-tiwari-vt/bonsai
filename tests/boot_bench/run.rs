@@ -287,8 +287,65 @@ fn fixed_qemu() -> Option<Command> {
     Some(command)
 }
 
-fn boot() -> Result<()> {
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn clock_gettime_nsec_np(clock: u32) -> u64;
+    fn copyfile(src: *const i8, dst: *const i8, state: *mut std::ffi::c_void, flags: u32) -> i32;
+}
+
+// Preserve data, mode, ACLs and extended attributes without launching cp.
+#[cfg(target_os = "macos")]
+fn stage() -> Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
     let start = Instant::now();
+    let mut count = 0;
+    for key in ["BONSAI_HVF", "QEMU", "KERNEL", "ROOTFS_IMAGE"] {
+        let Some(source) = env::var_os(format!("BONSAI_SOURCE_{key}")) else {
+            continue;
+        };
+        if !std::fs::symlink_metadata(&source)?.is_file() {
+            return Err("expected a regular install source".into());
+        }
+        let src = CString::new(source.as_bytes())?;
+        let dst = CString::new(
+            env::var_os(key)
+                .ok_or("missing clone destination")?
+                .as_bytes(),
+        )?;
+        // Darwin copyfile.h. Never overwrite or follow an existing destination.
+        const ALL: u32 = 0xf;
+        const EXCL: u32 = 1 << 17;
+        const NOFOLLOW: u32 = (1 << 18) | (1 << 19);
+        const CLONE_FORCE: u32 = 1 << 25;
+        let ordinary =
+            matches!(key, "BONSAI_HVF" | "QEMU") && env::var("VMM_COPY").as_deref() == Ok("1");
+        let flags = ALL | EXCL | NOFOLLOW | if ordinary { 0 } else { CLONE_FORCE };
+        // SAFETY: Both paths are NUL terminated. Null selects default copy state.
+        if unsafe { copyfile(src.as_ptr(), dst.as_ptr(), std::ptr::null_mut(), flags) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        count += 1;
+    }
+    if count > 0 {
+        eprintln!(
+            "staged={count} stage_ms={:.3}",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+    Ok(())
+}
+
+fn boot() -> Result<()> {
+    #[cfg(target_os = "macos")]
+    stage()?;
+    let start = Instant::now();
+    #[cfg(target_os = "macos")]
+    if env::var_os("BONSAI_BOOT_TRACE").is_some() && env::var_os("BONSAI_HVF").is_some() {
+        // SAFETY: CLOCK_UPTIME_RAW (8) takes no user pointers.
+        let origin = unsafe { clock_gettime_nsec_np(8) };
+        eprintln!("hvf_origin_ns={origin}");
+    }
     let mut command = if let Some(executable) = env::var_os("BONSAI_HVF") {
         // This machine has one CPU, 128 MiB and no NIC or auxiliary devices.
         if env::args()
