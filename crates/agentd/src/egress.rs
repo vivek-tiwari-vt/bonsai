@@ -94,9 +94,13 @@ fn frame(stream: &mut impl BufRead, maximum: u64) -> io::Result<Vec<u8>> {
 
 pub fn serve() -> io::Result<()> {
     let mut port = BufReader::new(OpenOptions::new().read(true).write(true).open(PORT)?);
-    let listener = UnixListener::bind(SOCKET)?;
-    chown(SOCKET, Some(0), Some(GROUP))?;
-    fs::set_permissions(SOCKET, fs::Permissions::from_mode(0o660))?;
+    // PID 1 treats the published socket as readiness for the first MCP job.
+    let pending = format!("{SOCKET}.pending");
+    let listener = UnixListener::bind(&pending)?;
+    chown(&pending, Some(0), Some(GROUP))?;
+    fs::set_permissions(&pending, fs::Permissions::from_mode(0o660))?;
+    fs::hard_link(&pending, SOCKET)?;
+    fs::remove_file(pending)?;
     for client in listener.incoming() {
         let mut client = client?;
         let timeout = Some(Duration::from_secs(2));

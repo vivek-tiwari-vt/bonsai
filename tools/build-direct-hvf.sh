@@ -11,7 +11,8 @@ trap 'rm -f "$dir/direct-hvf"; rmdir "$dir"' EXIT
 cc -Oz -I"$dtc/include" -Wall -Wextra -Werror \
     -framework Hypervisor tools/hvf.c "$dtc/lib/libfdt.a" -Wl,-dead_strip -o "$dir/direct-hvf"
 strip "$dir/direct-hvf"
-codesign --entitlements tools/hvf.plist --force -s - "$dir/direct-hvf"
+codesign --options runtime --entitlements tools/hvf.plist --force -s - "$dir/direct-hvf"
+codesign --verify --strict "$dir/direct-hvf"
 # Replacing a byte-identical signed executable would incur another first launch.
 if test ! -f "$target" || test ! -x "$target" || test -L "$target" || ! cmp -s "$dir/direct-hvf" "$target"; then
     mv "$dir/direct-hvf" "$target"

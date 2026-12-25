@@ -148,10 +148,41 @@ All limits, validation and per-file commit behavior stay the same. The bus
 never automatically replays a failed write. If the connection fails, read
 back the affected paths before deciding whether to retry.
 
+The external protocol stays JSON. Inside the guest, the private socket
+between the bus and the worker can carry length-prefixed UTF-8 file contents
+without escaping and parsing them again. Read replies above 40 KiB use the
+original JSON framing to enforce the encoded limit even for control characters.
+
 Budget for the entire serialized request, including JSON escaping, the MCP
 envelope and the newline. Above 64 KiB the connection closes. Reads allow
 128 KiB total raw file content per batch with the existing 256 KiB limit on
 the serialized helper response. Split escape-heavy data into smaller calls.
+
+### Pipeline independent requests
+
+The [host helper](../tools/transfer.mjs) submits one to eight independent
+requests to the same SDK connection. It uses the repository's `call(name,args)`
+wrapper, which rejects tool failures and returns structured data. It checks
+all batches before submission and reserves 1 KiB for the SDK envelope.
+Use one branch per window to keep its session active.
+
+```js
+import {transferWindow} from "./tools/transfer.mjs";
+
+const results = await transferWindow(call, [
+  {branch,paths:["src/a.js"],contents:["export const a = 1;"]},
+  {branch,paths:["src/b.js"],contents:["export const b = 2;"]},
+]);
+for (const outcome of results) {
+  if (outcome.status === "rejected") throw outcome.reason;
+  console.log(outcome.value.written);
+}
+```
+
+The guest still executes each request in order. The helper waits for all
+outcomes and returns them in submission order. A failed request does not
+cancel later requests in the window. Acknowledge each result and reconcile
+uncertain writes before retrying. Sequence dependent edits in separate windows.
 
 ## Measure
 
@@ -165,10 +196,20 @@ node tests/external_mcp/context.mjs >build/context.jsonl
 node tests/benchmarks/report.mjs build/context.jsonl
 CONTEXT_BATCHES=256 node tests/external_mcp/context.mjs >build/context-large.jsonl
 REUSE_TRANSFER=1 CONTEXT_BATCHES=256 node tests/external_mcp/context.mjs >build/context-reuse.jsonl
+GUESTS=1 node tests/external_mcp/pipeline.mjs >build/window-guests-1.jsonl
+GUESTS=4 node tests/external_mcp/pipeline.mjs >build/window-guests-4.jsonl
 node tests/external_mcp/indexed.mjs >build/indexed.jsonl
 node tests/benchmarks/report.mjs build/indexed.jsonl
 INDEX_STRESS=1 node tests/external_mcp/indexed.mjs >build/index-stress.jsonl
 ```
+
+The window test sends 256 batches with 32 one-KiB files each, first with
+one request in flight per connection, then with eight. It writes the files,
+reads them back, and compares every returned string. The `window-total` rows
+divide the full 8 MiB by the summed window durations, including the first
+worker launch. With four guests the same data is split evenly across four
+independent workspaces. This measures aggregate throughput. Use a single guest
+for a workload that must share one workspace.
 
 The default test creates 1,024 synthetic 1 KiB files in a disposable branch.
 It checks 32 single-file writes and reads, then writes and reads 32 batches

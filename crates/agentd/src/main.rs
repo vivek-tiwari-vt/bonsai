@@ -42,7 +42,7 @@ fn mount_source(
     Ok(())
 }
 
-fn setup() -> io::Result<()> {
+fn setup() -> io::Result<bool> {
     let restricted = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
     // The kernel mounts devtmpfs before PID 1 to provide /dev/console.
     mount(c"/proc", c"proc", restricted, c"")?;
@@ -144,13 +144,17 @@ fn setup() -> io::Result<()> {
     if required && !persistent {
         return Err(Error::other("required workspace disk missing"));
     }
-    // VirtIO controller numbers vary with the attached disks and NICs.
+    // Pin the frontend on discovery. Losing the device must never select a shell.
+    let mut external = false;
     if let Ok(ports) = fs::read_dir("/sys/class/virtio-ports") {
         for port in ports {
             let port = port?;
             let name = fs::read_to_string(port.path().join("name"))?;
             let link = match name.trim() {
-                "bonsai.mcp" => "/dev/bonsai-mcp",
+                "bonsai.mcp" => {
+                    external = true;
+                    "/dev/bonsai-mcp"
+                }
                 "bonsai.audit" => "/dev/bonsai-audit",
                 "bonsai.egress" => egress::PORT,
                 _ => continue,
@@ -161,7 +165,7 @@ fn setup() -> io::Result<()> {
     if args
         .split_ascii_whitespace()
         .any(|arg| arg == "bonsai.mcp=required")
-        && !fs::exists("/dev/bonsai-mcp")?
+        && !external
     {
         return Err(Error::other("required MCP port missing"));
     }
@@ -189,7 +193,7 @@ fn setup() -> io::Result<()> {
             }
         }
     }
-    Ok(())
+    Ok(external)
 }
 
 fn wait_ready(child: &mut process::Child, path: &str) -> io::Result<()> {
@@ -203,7 +207,7 @@ fn wait_ready(child: &mut process::Child, path: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn supervise() -> io::Result<()> {
+fn supervise(external: bool) -> io::Result<()> {
     let mut recorder = Command::new("/sbin/flight-recorder").env_clear().spawn()?;
     wait_ready(&mut recorder, "/run/agentos/recorder.pid")?;
     let mut bus_command = Command::new("/bin/mcp-sysbus");
@@ -229,10 +233,7 @@ fn supervise() -> io::Result<()> {
             bus_command.env("BONSAI_MAX_JOBS", limit);
         }
     }
-    let mut bus = bus_command.spawn()?;
-    // The socket can be visible before the monitor starts and before the
-    // serial marker. Never let the recovery prompt overtake that marker.
-    wait_ready(&mut bus, "/run/agentos/mcp.ready")?;
+    // A direct client can send its first request as soon as the port opens.
     if fs::exists(egress::PORT)? {
         let mut broker = Command::new("/sbin/agentd")
             .arg("egress")
@@ -240,8 +241,12 @@ fn supervise() -> io::Result<()> {
             .spawn()?;
         wait_ready(&mut broker, egress::SOCKET)?;
     }
-    if fs::exists("/dev/bonsai-mcp")? {
-        // The bus owns the port directly. Signal only after the broker is ready.
+    if external {
+        bus_command.arg("--virtio");
+    }
+    let mut bus = bus_command.spawn()?;
+    wait_ready(&mut bus, "/run/agentos/mcp.ready")?;
+    if external {
         println!("BONSAI_BRIDGE_READY");
         reap_until(None, &recorder, &bus)?;
         return Err(Error::other("MCP bridge stopped"));
@@ -333,7 +338,7 @@ fn main() -> io::Result<()> {
         return Err(Error::other("agentd must run as guest PID 1"));
     }
     let start = Instant::now();
-    setup()?;
+    let external = setup()?;
     println!("AGENTOS_INIT_US={}", start.elapsed().as_micros());
-    supervise()
+    supervise(external)
 }

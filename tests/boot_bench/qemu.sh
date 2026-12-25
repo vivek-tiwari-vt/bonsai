@@ -1,5 +1,8 @@
 #!/bin/sh
 set -eu
+# Generate the fixed, non-interactive launch vector from the full launcher.
+print_args=
+if [ "${1:-}" = --print-args ]; then print_args=1; fi
 case ${QEMU_ARCH:-$(uname -m)} in
     arm64|aarch64)
         emulator=qemu-system-aarch64
@@ -37,7 +40,14 @@ case ${1:-} in
     persistent) workspace=${WORKSPACE_IMAGE:?persistent mode requires WORKSPACE_IMAGE} ;;
 esac
 set --
-slots=2 # OS and disconnected network interface
+slots=1 # root disk
+nic=bonsai.nic=none
+if [ "$bus" = pci ]; then
+    # Preserve the x86 machine. ARM uses VirtIO serial for brokered egress.
+    set -- -device virtio-net-pci
+    slots=2
+    nic=
+fi
 if [ -n "${EGRESS_SOCKET:-}${MCP_SOCKET:-}${AUDIT_SOCKET:-}" ]; then
     slots=$((slots+1))
     set -- "$@" -device "virtio-serial-$bus,id=ports"
@@ -115,9 +125,13 @@ case "${QEMU:-}:$bus" in
         # Interactive guests get user-initiated QoS. Bulk workers retain host policy.
         if [ "${VCPUS:-1}" = 1 ]; then export BONSAI_FOREGROUND=1; fi ;;
 esac
-# Keep the NIC disconnected for both private console and MCP guests.
-exec "${QEMU:-$emulator}" -machine "$machine" -accel "$accel" -cpu "$cpu" -m "${GUEST_RAM:-128M}" -smp "${VCPUS:-1}" \
+set -- -machine "$machine" -accel "$accel" -cpu "$cpu" -m "${GUEST_RAM:-128M}" -smp "${VCPUS:-1}" \
     -no-user-config -nodefaults -no-reboot -display none -serial "$serial" -nic none \
-    -kernel "${KERNEL:-build/kernel}" -device "virtio-net-$bus" \
+    -kernel "${KERNEL:-build/kernel}" \
     "$@" \
-    -append "console=$console root=/dev/vda rootfstype=squashfs ro init=/sbin/agentd quiet panic=1 pty.legacy_count=0 bonsai.console=$mode bonsai.max_jobs=${MAX_JOBS:-8} $bridge $storage"
+    -append "console=$console root=/dev/vda rootfstype=squashfs ro init=/sbin/agentd quiet panic=1 pty.legacy_count=0 bonsai.console=$mode bonsai.max_jobs=${MAX_JOBS:-8} $bridge $storage $nic"
+if [ -n "$print_args" ]; then
+    printf '%s\n' "$@"
+    exit
+fi
+exec "${QEMU:-$emulator}" "$@"

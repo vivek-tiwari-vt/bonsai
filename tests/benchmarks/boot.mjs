@@ -19,6 +19,7 @@ for (let round = 1; round <= runs; round++) {
   if (round > 1 && interval) await wait(interval);
   const env = {...process.env, BOOT_RUNS:"1"};
   let dir;
+  const stageStart = performance.now();
   if (install) {
     dir = mkdtempSync(fixed ? "build/install-" : "build/qemu-small/install-");
     env.ROOTFS_IMAGE = dir+"/root.squashfs";
@@ -27,10 +28,8 @@ for (let round = 1; round <= runs; round++) {
         const key = fixed ? "BONSAI_HVF" : "QEMU";
         env[key] = dir+"/vmm";
         execFileSync("/bin/cp",["-c",process.env[key],env[key]]);
-        if (fixed) {
-          env.KERNEL = dir+"/kernel";
-          execFileSync("/bin/cp",["-c",process.env.KERNEL || "build/ram-kernel",env.KERNEL]);
-        }
+        env.KERNEL = dir+"/kernel";
+        execFileSync("/bin/cp",["-c",process.env.KERNEL || (fixed ? "build/ram-kernel" : "build/kernel"),env.KERNEL]);
       }
       execFileSync("/bin/cp",["-c",process.env.ROOTFS_IMAGE || "build/rootfs.squashfs",env.ROOTFS_IMAGE]);
     } catch (error) {
@@ -38,6 +37,7 @@ for (let round = 1; round <= runs; round++) {
       throw error;
     }
   }
+  const stageMs = install ? performance.now() - stageStart : undefined;
   const startedAt = process.env.PRESSURE_TIMING ? Date.now() : undefined;
   const proc = spawn("build/bench", ["--strict"], {
     stdio: ["ignore", "pipe", "pipe"], env,
@@ -46,7 +46,7 @@ for (let round = 1; round <= runs; round++) {
   const exited = once(proc, "close");
   let diagnostic = "";
   proc.stderr.on("data", data => { diagnostic = (diagnostic + data).slice(-512); });
-  const row = {kind:"strict", round, startedAt};
+  const row = {kind:"strict", round, startedAt, stageMs};
   if (fixed) row.vmm = "fixed-hvf";
   if (install) row.freshInstall = install === "1" ? true : "guest";
   if (interval) row.intervalMs = interval;

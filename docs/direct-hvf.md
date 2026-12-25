@@ -12,11 +12,15 @@ make direct-hvf build/bench
 make verify-direct-hvf BOOT_RUNS=100
 ```
 
-The build signs the launcher locally with the Hypervisor entitlement. An
+The build uses a local ad hoc signature with the Hypervisor entitlement and
+[Hardened Runtime](https://developer.apple.com/documentation/security/hardened-runtime).
+The launcher loads and validates the guest images while creating the VM and
+interrupt controller. It joins the loader before mapping any guest RAM. An
 identical rebuild preserves the installed file. The strict test uses APFS
 clones of the launcher, kernel and root with new paths on every attempt.
 The benchmark clock starts immediately before launching the host process.
-Copying files, compiling and signing are separate. A new copy can share
+The separate `stageMs` value covers directory creation and cloning. Compilation
+and signing are outside both measurements. A new copy can share
 cached data. A newly linked executable and a machine starting after power
 loss may have different latency. Check the raw attempts in
 `build/direct-boots.jsonl`, including any that miss the gate.

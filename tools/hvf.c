@@ -152,7 +152,15 @@ static uint8_t cause(void) {
     if (tx_pending && (port[1] & 2)) return 2;
     return 1;
 }
-static void irq(void) { CHECK(hv_gic_set_spi(SERIAL_SPI, cause() != 1)); }
+static void irq(void) {
+    // Both callers hold lock. Level interrupts need a GIC update only on change.
+    static bool asserted;
+    bool next = cause() != 1;
+    if (next != asserted) {
+        CHECK(hv_gic_set_spi(SERIAL_SPI, next));
+        asserted = next;
+    }
+}
 static void *reader(void *arg) {
     (void)arg;
     uint8_t buf[sizeof(input)];
@@ -227,29 +235,45 @@ static void marker(const char *s) {
     }
 }
 
+struct images {
+    uint8_t *mem;
+    const char *kernel, *rootfs;
+};
+
+static void *load_images(void *opaque) {
+    const struct images *images = opaque;
+    uint8_t *mem = images->mem;
+    // An uncompressed arm64 Image starts at RAM and may reserve additional BSS.
+    size_t length = load(images->kernel, mem, DTB - RAM);
+    if (length < 64 || memcmp(mem + 56, "ARM\x64", 4) || little64(mem + 8) ||
+        little64(mem + 16) < length || little64(mem + 16) > DTB - RAM)
+        errx(1, "invalid kernel");
+    uint8_t *root = mem + (ROOT - RAM);
+    size_t bytes = load(images->rootfs, root, 4 << 20); // kernel/ram.config
+    if (bytes < 96 || memcmp(root, "hsqs", 4) || little64(root + 40) < 96 ||
+        little64(root + 40) > bytes)
+        errx(1, "invalid root");
+    tree(mem + (DTB - RAM), bytes);
+    return NULL;
+}
+
 int main(int argc, char **argv) {
     marker("BONSAI_VMM_MAIN");
     if (argc != 3) errx(1, "usage: hvf KERNEL ROOTFS");
     CHECK(pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0));
     uint8_t *mem = mmap(NULL, SIZE, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
     if (mem == MAP_FAILED) err(1, "mmap");
-    // An uncompressed arm64 Image starts at RAM and may reserve additional BSS.
-    size_t length = load(argv[1], mem, DTB - RAM);
-    if (length < 64 || memcmp(mem + 56, "ARM\x64", 4) || little64(mem + 8) ||
-        little64(mem + 16) < length || little64(mem + 16) > DTB - RAM)
-        errx(1, "invalid kernel");
-    uint8_t *root = mem + (ROOT - RAM);
-    size_t bytes = load(argv[2], root, 4 << 20); // kernel/ram.config
-    if (bytes < 96 || memcmp(root, "hsqs", 4) || little64(root + 40) < 96 ||
-        little64(root + 40) > bytes)
-        errx(1, "invalid root");
-    tree(mem + (DTB - RAM), bytes);
+    // Overlap cold file reads with HVF setup. Unvalidated RAM stays unmapped.
+    struct images images = {mem, argv[1], argv[2]};
+    pthread_t loader;
+    CHECK(pthread_create(&loader, NULL, load_images, &images));
     CHECK(hv_vm_create(NULL));
     hv_gic_config_t gic = hv_gic_config_create();
     CHECK(hv_gic_config_set_distributor_base(gic, GIC));
     CHECK(hv_gic_config_set_redistributor_base(gic, REDIST));
     CHECK(hv_gic_create(gic));
     os_release(gic);
+    CHECK(pthread_join(loader, NULL));
     CHECK(hv_vm_map(mem, RAM, SIZE, HV_MEMORY_READ | HV_MEMORY_WRITE | HV_MEMORY_EXEC));
     hv_vcpu_t cpu;
     hv_vcpu_exit_t *state;

@@ -259,7 +259,7 @@ fn bind_ready(path: &Path) -> Result<UnixListener> {
     Ok(listener)
 }
 
-fn serve(path: &Path) -> Result<()> {
+fn serve(path: &Path, external: bool) -> Result<()> {
     let setting = std::env::var("BONSAI_MAX_JOBS").ok();
     if let Some(count) = setting
         .as_ref()
@@ -295,7 +295,7 @@ fn serve(path: &Path) -> Result<()> {
     }
     let listener = listener?;
     jobs::start_monitor(&jobs);
-    if fs::exists("/dev/bonsai-mcp")? {
+    if external {
         // Keep the root-only Unix listener for local operators. The external
         // client no longer needs two relay threads and a socket round trip.
         let port = fs::OpenOptions::new()
@@ -348,9 +348,10 @@ fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let words = args.iter().map(String::as_str).collect::<Vec<_>>();
     match words.as_slice() {
-        [] => serve(Path::new(SOCKET)),
+        [] => serve(Path::new(SOCKET), false),
+        ["--virtio"] => serve(Path::new(SOCKET), true),
         ["--stdio"] => relay(Path::new(SOCKET)),
-        _ => Err(Error::other("usage: mcp-sysbus [--stdio]")),
+        _ => Err(Error::other("usage: mcp-sysbus [--stdio|--virtio]")),
     }
 }
 

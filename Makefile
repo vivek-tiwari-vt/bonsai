@@ -65,9 +65,9 @@ verify-persistence: all tests/external_mcp/node_modules/.package-lock.json
 verify-workflows: all tests/external_mcp/node_modules/.package-lock.json
 	ENGINE=$(ENGINE) ACCEL=$(ACCEL) node tests/external_mcp/workflows.mjs
 
-.PHONY: verify-resources verify-scheduler verify-shared verify-predict verify-indexed verify-transfer stress-capacity
-verify: verify-scheduler verify-shared verify-predict verify-indexed verify-transfer
-verify-scheduling verify-resources verify-audit verify-review verify-select verify-breakers verify-scheduler verify-shared verify-predict verify-indexed verify-transfer: all tests/external_mcp/node_modules/.package-lock.json
+.PHONY: verify-resources verify-scheduler verify-shared verify-predict verify-indexed verify-transfer verify-launcher verify-pipeline stress-capacity
+verify: verify-scheduler verify-shared verify-predict verify-indexed verify-transfer verify-launcher verify-pipeline
+verify-scheduling verify-resources verify-audit verify-review verify-select verify-breakers verify-scheduler verify-shared verify-predict verify-indexed verify-transfer verify-launcher verify-pipeline: all tests/external_mcp/node_modules/.package-lock.json
 	ACCEL=$(ACCEL) node tests/external_mcp/$(@:verify-%=%).mjs
 
 stress-capacity: all tests/external_mcp/node_modules/.package-lock.json
@@ -150,6 +150,7 @@ verify-headless-deps: image
 	$(RUN) tests/verify-image.sh deps
 
 check: verify-size verify-headless-deps
+	env -i QEMU=/qemu-small/qemu-system-aarch64 QEMU_ARCH=arm64 ACCEL=hvf ROOTFS_IMAGE=@ROOT@ /bin/sh tests/boot_bench/qemu.sh --print-args </dev/null | cmp - tests/boot_bench/hvf.args
 	$(RUN) cargo fmt --all -- --check
 	$(RUN) cargo fmt --manifest-path crates/ebpf-probes/Cargo.toml -- --check
 	$(RUN) rustfmt --edition 2024 --check tests/boot_bench/run.rs tests/models/reader.rs
@@ -159,7 +160,7 @@ check: verify-size verify-headless-deps
 verify-boot-ram: FLAGS = --strict
 verify-branch-rollback: FLAGS = --branches
 verify-mcp: FLAGS = --mcp
-build/bench: tests/boot_bench/run.rs tests/boot_bench/probe.sh tests/branch_rollback/probe.sh tests/security_redteam/probe.sh tests/mcp/probe.sh tests/desktop/probe.sh tests/models/probe.sh tests/compat/probe.sh tests/compat/wine-probe.sh
+build/bench: tests/boot_bench/run.rs tests/boot_bench/hvf.args tests/boot_bench/probe.sh tests/branch_rollback/probe.sh tests/security_redteam/probe.sh tests/mcp/probe.sh tests/desktop/probe.sh tests/models/probe.sh tests/compat/probe.sh tests/compat/wine-probe.sh
 	mkdir -p build
 	$(RUSTC) --edition 2024 $< -o $@
 

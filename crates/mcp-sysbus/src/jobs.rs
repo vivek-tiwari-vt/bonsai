@@ -111,7 +111,10 @@ impl Job {
             .is_none_or(thread::JoinHandle::is_finished)
         {
             let _ = self.update();
-            return;
+            // A failed pipe reader can finish before a still-running child.
+            if self.status.is_some() {
+                return;
+            }
         }
         self.breaker.check(now, &self.output, &self.error);
         if self.frozen

@@ -1,0 +1,27 @@
+-machine
+virt,gic-version=3,its=off,acpi=off,highmem=off,virtio-mmio-transports=1
+-accel
+hvf
+-cpu
+host
+-m
+128M
+-smp
+1
+-no-user-config
+-nodefaults
+-no-reboot
+-display
+none
+-serial
+stdio
+-nic
+none
+-kernel
+build/kernel
+-drive
+file=@ROOT@,if=none,id=os,format=raw,readonly=on
+-device
+virtio-blk-device,drive=os,serial=bonsai-os
+-append
+console=ttyAMA0 root=/dev/vda rootfstype=squashfs ro init=/sbin/agentd quiet panic=1 pty.legacy_count=0 bonsai.console=pipe bonsai.max_jobs=8   bonsai.nic=none

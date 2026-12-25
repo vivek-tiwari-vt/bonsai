@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { guest } from "./guest.mjs";
 
 const samples = Number(process.env.SAMPLES || 30);
@@ -18,7 +18,15 @@ async function boot(kind, round) {
   const env = { QEMU_ARCH:process.arch === "x64" ? "x86_64" : process.arch, ...process.env, ROOTFS_IMAGE:image, GUEST_RAM:ram, VCPUS:cpus,
     MAX_JOBS:"8", DESKTOP_IMAGE:"", MODELS_IMAGE:"", DEPS_SHA256:"", AUDIT_SOCKET:"", EGRESS_SOCKET:"", MCP_SOCKET:"" };
   const start = now();
-  const vm = spawn("/bin/sh", ["tests/boot_bench/qemu.sh"], {env, stdio:["pipe","pipe","inherit"]});
+  // Use the same qemu.sh-generated vector for every image in this comparison.
+  const fixed = process.platform === "darwin" && ["arm64","aarch64"].includes(env.QEMU_ARCH)
+    && env.QEMU?.includes("/qemu-small/") && env.ACCEL === "hvf"
+    && (env.KERNEL || "build/kernel") === "build/kernel";
+  const args = fixed
+    ? readFileSync("tests/boot_bench/hvf.args","utf8").trimEnd().split("\n").map(a=>a.replace("@ROOT@",()=>image))
+    : ["tests/boot_bench/qemu.sh"];
+  if (fixed) env.BONSAI_FOREGROUND = "1";
+  const vm = spawn(fixed ? env.QEMU : "/bin/sh", args, {env, stdio:["pipe","pipe","inherit"]});
   const exited = once(vm, "exit");
   try {
     const data = await new Promise((resolve,reject) => {
