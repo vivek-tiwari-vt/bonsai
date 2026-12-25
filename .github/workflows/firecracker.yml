@@ -23,7 +23,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Build the x86_64 Bonsai guest and host tools
         run: |
-          (cat Containerfile; echo 'RUN apk add --no-cache firecracker nodejs elfutils-dev') | docker build -t bonsai-kvm -
+          (cat Containerfile; echo 'RUN apk add --no-cache firecracker nodejs elfutils-dev util-linux-misc') | docker build -t bonsai-kvm -
           docker run --rm -v "$PWD:/src" bonsai-kvm sh -ec '
             mkdir -p build
             JOBS=3 kernel/build-kernel.sh &
@@ -39,6 +39,7 @@ jobs:
       - name: Cold boot, restore, isolation and rewind
         run: |
           mkdir results
+          set -o pipefail
           docker run --rm --network none --device /dev/kvm --cap-drop ALL \
             --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /dev/kvm)" \
             -v "$PWD:/src:ro" -v "$PWD/results:/results" \
@@ -47,8 +48,18 @@ jobs:
               cat /proc/loadavg
               df -T /tmp
               rc=0
-              node tests/firecracker/benchmark.mjs > /results/boots.jsonl || rc=1
-              node tests/benchmarks/report.mjs /results/boots.jsonl || rc=1
+              export FIRECRACKER="$(command -v firecracker)"
+              run_series() {
+                file=/results/$1.jsonl
+                shift
+                "$@" > "$file" || rc=1
+                node tests/benchmarks/report.mjs "$file" || rc=1
+                if grep -q "\"error\"" "$file"; then head -c 1024 "$file"; exit 1; fi
+              }
+              run_series boots node tests/firecracker/benchmark.mjs
+              export FRESH_INSTALL=1
+              run_series fresh node tests/firecracker/benchmark.mjs
+              run_series pressure sh tests/firecracker/pressure.sh
               firecracker --version
               sha256sum build/vmlinux build/rootfs.squashfs build/vm-freezer "$(command -v firecracker)"
               tests/firecracker/run.sh

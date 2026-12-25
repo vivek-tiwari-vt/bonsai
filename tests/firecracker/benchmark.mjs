@@ -14,7 +14,7 @@ const ready = "AGENTOS_MCP_READY";
 
 // The watcher is armed before spawn. No fixed sleep or polling interval is
 // included in either the API-socket discovery or serial console timestamps.
-async function attempt({firecracker, freezer, kernel, image}, dir, row, capture) {
+async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, capture) {
   const restore = row.kind === "firecracker-restore";
   const name = row.kind + row.round + ".sock";
   const socket = dir + "/" + name;
@@ -41,6 +41,18 @@ async function attempt({firecracker, freezer, kernel, image}, dir, row, capture)
       copyFileSync(image, root, constants.COPYFILE_EXCL);
       chmodSync(root, 0o444);
       row.diskMs = elapsed();
+      if (fresh) {
+        const stage = (source, name, mode) => {
+          const destination = dir + "/" + name;
+          rmSync(destination, {force:true});
+          copyFileSync(source, destination, constants.COPYFILE_EXCL);
+          chmodSync(destination, mode);
+          return destination;
+        };
+        firecracker = stage(firecracker, "firecracker", 0o500);
+        kernel = stage(kernel, "kernel", 0o400);
+        row.stagedMs = elapsed();
+      }
     }
     vm = spawn(firecracker, ["--api-sock", socket]);
     closed = new Promise(resolve => vm.once("close", code => {
@@ -91,7 +103,8 @@ async function attempt({firecracker, freezer, kernel, image}, dir, row, capture)
   } catch (e) {
     row.ok = false;
     row.error = (timeout.signal.reason ?? e).message.slice(0,512);
-    if (diagnostic) row.diagnostic = diagnostic;
+    // Retain boot diagnostics from the disposable test guest for early failures.
+    if (diagnostic || output) row.diagnostic = (diagnostic + output).slice(-1024);
     return false;
   } finally {
     clearTimeout(timer);
@@ -112,6 +125,7 @@ export async function benchmark(config, emit) {
     let captured = false;
     for (let round = 1; round <= boots; round++) {
       const row = {kind:"firecracker-cold", round};
+      if (config.fresh) row.freshInstall = true;
       captured = await attempt(config, dir, row, round === boots);
       emit(row);
     }
@@ -133,7 +147,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   accessSync("/dev/kvm", constants.R_OK | constants.W_OK);
   const env = process.env;
+  if (env.FRESH_INSTALL !== undefined &&
+      (env.FRESH_INSTALL !== "1" || !env.FIRECRACKER?.startsWith("/"))) {
+    throw Error("Use FRESH_INSTALL=1 with an absolute FIRECRACKER path");
+  }
   await benchmark({
+    fresh:env.FRESH_INSTALL === "1",
     firecracker:env.FIRECRACKER || "firecracker",
     freezer:env.VM_FREEZER || "build/host-target/release/vm-freezer",
     kernel:realpathSync(env.KERNEL || (process.arch === "x64" ? "build/vmlinux" : "build/kernel")),
@@ -142,5 +161,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }, row => {
     if (!row.ok) process.exitCode = 1;
     console.log(JSON.stringify(row));
+    if (row.error) throw Error("Guest verification failed, stopping series");
   });
 }

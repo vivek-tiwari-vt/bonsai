@@ -1,22 +1,52 @@
-# Native ARM64 KVM benchmark
+# Native Firecracker on Linux KVM
 
-Run on a dedicated ARM64 Linux machine with hardware virtualization, read/write access to `/dev/kvm`, Node.js 22 or newer, a Rust 2024 toolchain and a compatible Firecracker executable in PATH. Use trusted test images and an isolated machine with space for a temporary 128 MiB snapshot plus the root disk under `/tmp`. The operator controls a privileged serial console. The guests have one vCPU, 128 MiB RAM, a read-only SquashFS root and a volatile workspace. No TAP device, credentials or persistent project volume are needed.
+Run on a dedicated ARM64 or x86_64 Linux machine with hardware virtualization, read/write access to `/dev/kvm`, Node.js 22 or newer, a Rust 2024 toolchain and a compatible Firecracker executable in PATH. Use trusted test images and an isolated machine with space for a temporary 128 MiB snapshot plus the root disk under `/tmp`. The operator controls a privileged serial console. The guests have one vCPU, 128 MiB RAM, a read-only SquashFS root and a volatile workspace. No TAP device, credentials or persistent project volume are needed.
 
-Build the images as in the [project instructions](../README.md). From the repository root, run the benchmark directly to avoid any extra image builds or VMM invocations.
+Build the images as in the [project instructions](../README.md) on the same architecture. Start with a separate checkout for each architecture. The ARM64 guest uses `build/kernel`. For x86_64, the builder keeps the compressed QEMU kernel and also exports [the uncompressed ELF kernel](https://github.com/firecracker-microvm/firecracker/blob/main/docs/rootfs-and-kernel-setup.md) as `build/vmlinux`. Both Firecracker tests pick the matching file automatically.
+
+From the repository root, run the benchmark directly to avoid any extra image builds or VMM invocations.
 
 ```sh
 CARGO_TARGET_DIR=build/host-target cargo build --locked --release -p vm-freezer
 BOOT_RUNS=100 RESTORE_RUNS=20 node tests/firecracker/benchmark.mjs > build/firecracker.jsonl
 node tests/benchmarks/report.mjs build/firecracker.jsonl
+VM_FREEZER=build/host-target/release/vm-freezer tests/firecracker/run.sh
 ```
 
 Set `FIRECRACKER`, `VM_FREEZER`, `KERNEL` or `ROOTFS_IMAGE` to override paths. Record host CPU, physical memory, kernel, Firecracker version, snapshot filesystem, guest image hashes and host load alongside the results. Perform version and hash checks after timing if the host is cold. The script checks Linux, architecture and KVM device access. The operator must verify the machine is hardware-backed. Nested emulation does not supply native performance data.
+
+## New installations and CPU pressure
+
+To time a new executable, kernel and root file on every cold attempt, enable `FRESH_INSTALL=1` and provide the absolute Firecracker path. Use an executable local filesystem for `/tmp`. The timer includes staging all three files. The original, installed VMM performs subsequent restores. Host page caches and already loaded shared libraries may persist.
+
+```sh
+export FIRECRACKER="$(command -v firecracker)" FRESH_INSTALL=1
+node tests/firecracker/benchmark.mjs > build/fresh.jsonl
+sh tests/firecracker/pressure.sh > build/pressure.jsonl
+node tests/benchmarks/report.mjs build/pressure.jsonl
+```
+
+The pressure script requires Linux `taskset`, `getconf` and at least two allowed logical CPUs. It pins the benchmark and child processes to the first allowed CPU and confines 128 busy shell loops to the remaining CPUs for the whole cold and restore series. This tests a host with one CPU set aside for interactive launches. The final `firecracker-pressure` record includes CPU IDs, aggregate worker CPU time and minimum CPU time per loop. The run fails if any worker stops or makes no measurable progress. These are synthetic CPU loads. A passing pressure record verifies the load only. Check every cold and restore row for VM results.
+
+## GitHub-hosted x86_64 run
+
+The [manual workflow](../.github/workflows/firecracker.yml) builds the guest and runs Firecracker on a standard Ubuntu x86_64 runner. The test container has no network and runs as the runner user with all Linux capabilities dropped. It receives the KVM device and a read-only checkout. Only the results directory is writable on the host. No cloud credentials, tap devices, emulator fallback or persistent runner changes are required.
+
+```sh
+gh workflow run firecracker.yml --ref main
+gh run list --workflow firecracker.yml --limit 3
+gh run download RUN_ID -n firecracker-x86_64 -D build/hosted-kvm
+node tests/benchmarks/report.mjs build/hosted-kvm/boots.jsonl
+```
+
+Confirm the commit ID and machine details in the job log. Inspect `verification.txt` for the version, hashes, clone isolation and timeline checks. Keep the raw data even when the deadline fails. A missing device or missing hardware flags block the test. [GitHub treats nested virtualization as experimental](https://docs.github.com/en/actions/concepts/runners/github-hosted-runners). Record hosted results as hardware-backed nested x86_64 KVM and keep them separate from bare-metal runs, ARM64 and software-emulated tests.
 
 ## Measurements
 
 The benchmark starts a new Firecracker process for each sample, measures monotonic wall time, watches for creation of the API socket and consumes serial data as it arrives. It performs no preparatory Firecracker launch, retries or periodic polling for readiness. Filesystem caches may remain warm. The report prints median, p95 and maximum values in that order for each field.
 
 - `firecracker-cold` starts before staging a private read-only root copy. `diskMs` ends after staging. `apiMs` includes process creation through socket discovery. `mcpMs` and `shellMs` include the host controller, machine configuration, kernel boot, MCP readiness and recovery prompt respectively. `commandMs` includes an isolated UID 1000 check, MCP socket verification and creation of a shell variable and workspace marker. A missing marker, failed check or prompt time at or above 100 ms fails the sample.
+- With `freshInstall: true`, `stagedMs` records the cumulative time after copying the VMM and kernel as well as the root. The same deadline applies.
 - The last cold VM is paused and snapshotted once after its checks. `snapshotMs` measures only pause and full snapshot creation. The harness validates both files and retains the same root backing file until all restores finish. A failed snapshot blocks the restore series.
 - `firecracker-restore` begins before launching another fresh VMM. `apiMs` measures socket discovery, `loadedMs` measures through the controller's restore and resume response and `commandMs` ends on a verified guest response. The latter requires the original in-memory shell variable, workspace data and a new isolated UID 1000 command. Restore samples verify correctness without applying the cold-boot gate.
 

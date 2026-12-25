@@ -33,6 +33,7 @@ test("cold and restore samples require console evidence", async () => {
       import {connect} from "node:net";
       import {writeFileSync, truncateSync, statSync} from "node:fs";
       const [socket, op, a, b] = process.argv.slice(2);
+      if (op === "start" && a.endsWith("/kernel") && (statSync(a).mode & 0o777) !== 0o400) process.exit(3);
       if (op === "full") {
         writeFileSync(a,"state");
         writeFileSync(b,"");
@@ -57,6 +58,15 @@ test("cold and restore samples require console evidence", async () => {
     assert.equal(rows[2].ok,true);
     assert(rows[2].commandMs >= rows[2].loadedMs);
     assert.equal(rows[3].ok,false);
+    assert.equal(rows[1].stagedMs, undefined);
+    const fresh = [];
+    await benchmark({...config, fresh:true, restores:1}, row => fresh.push(row));
+    assert.match(fresh[0].error,/MCP readiness/);
+    assert.equal(fresh[1].freshInstall,true);
+    assert(fresh[1].apiMs >= fresh[1].stagedMs && fresh[1].stagedMs >= fresh[1].diskMs);
+    assert(fresh[1].commandMs >= fresh[1].shellMs);
+    assert.equal(fresh[2].ok,true);
+    assert.equal(fresh[2].freshInstall,undefined);
     await assert.rejects(benchmark({...config,boots:0}, () => {}), /attempts/);
   } finally {
     rmSync(dir,{recursive:true,force:true});
