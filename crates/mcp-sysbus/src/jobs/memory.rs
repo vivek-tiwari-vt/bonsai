@@ -178,10 +178,23 @@ impl Jobs {
         Ok(Some(profile))
     }
 
-    pub fn memory(&self) -> Result<Memory> {
+    pub fn admit_memory(&self, args: &Value, profile: Option<&Profile>) -> Result<Budget> {
+        // If even full reservations fit, reading every live memory.current
+        // cannot change admission. Recheck actual use before denying a job.
+        let conservative = self.memory(false)?;
+        match conservative.admit(args, profile) {
+            Err(_) if conservative.reserved != 0 => self.memory(true)?.admit(args, profile),
+            result => result,
+        }
+    }
+
+    pub fn memory(&self, measure: bool) -> Result<Memory> {
         let mut memory = Memory::parse(&fs::read_to_string("/proc/meminfo")?)?;
         for job in self.jobs.values().filter(|job| job.status.is_none()) {
-            memory.charge(job.budget.request, job.memory_current());
+            memory.charge(
+                job.budget.request,
+                if measure { job.memory_current() } else { None },
+            );
         }
         Ok(memory)
     }
@@ -224,6 +237,23 @@ mod tests {
         assert_eq!(memory.admissible(), 0);
         assert!(Memory::parse("MemTotal: 10 kB\nMemAvailable: 11 kB\n").is_err());
         assert!(Memory::parse("MemTotal: 1024 kB\n").is_err());
+    }
+
+    #[test]
+    fn full_reservations_are_conservative_for_admission() {
+        for current in [None, Some(0), Some(8 * MIB), Some(40 * MIB)] {
+            let memory = |usage| {
+                let mut m = Memory::parse("MemTotal: 131072 kB\nMemAvailable: 65536 kB\n").unwrap();
+                m.charge(32 * MIB, usage);
+                m
+            };
+            assert!(memory(None).admissible() <= memory(current).admissible());
+            let args = json!({"memory_request_bytes":24*MIB});
+            assert_eq!(
+                memory(current).admit(&args, None).is_ok(),
+                current >= Some(8 * MIB)
+            );
+        }
     }
 
     #[test]

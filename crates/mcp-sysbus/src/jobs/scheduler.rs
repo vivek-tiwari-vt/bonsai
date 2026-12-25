@@ -2,6 +2,7 @@
 use super::{Jobs, Resources};
 use crate::{Result, number};
 use serde_json::{Value, json};
+use std::fs::File;
 use std::io::Error;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -9,6 +10,7 @@ use std::time::{Duration, Instant};
 struct Loan<'a> {
     policy: &'a mut Resources,
     supervisor: u32,
+    quota_file: Option<&'a mut Option<File>>,
     target: u64,
 }
 
@@ -115,6 +117,8 @@ impl Jobs {
                 && job.breaker.reason.is_none();
             loans.push(Loan {
                 supervisor: job.child.id(),
+                // Use only the descriptor slot left free by unprofiled jobs.
+                quota_file: job.profile.is_none().then_some(&mut job.quota_file),
                 target: r.reserve,
                 policy: r,
             });
@@ -141,7 +145,9 @@ impl Jobs {
                 let current = loan.policy.effective;
                 if loan.target != current && (loan.target > current) == grow {
                     loan.policy
-                        .quota(&vm_freezer::group(loan.supervisor), loan.target)?;
+                        .apply_quota(loan.target, loan.quota_file.as_deref_mut(), || {
+                            vm_freezer::group(loan.supervisor).join("cpu.max")
+                        })?;
                     changed += 1;
                 }
             }
@@ -169,6 +175,7 @@ mod tests {
                 .map(|policy| Loan {
                     target: policy.reserve,
                     supervisor: 0,
+                    quota_file: None,
                     policy,
                 })
                 .collect();

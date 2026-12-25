@@ -43,7 +43,7 @@ set +e
     if [ "$(uname -m)" = x86_64 ]; then : "${KERNEL:=build/vmlinux}"; fi
     export KERNEL="${KERNEL:-build/kernel}" ROOTFS_IMAGE="${ROOTFS_IMAGE:-build/rootfs.squashfs}"
     export FIRECRACKER VM_FREEZER BOOT_RUNS=100 RESTORE_RUNS=20
-    unset FRESH_INSTALL
+    unset FRESH_INSTALL FC_RAM_ROOT
     rc=0
     run_series boots 120 node tests/firecracker/benchmark.mjs
     export FRESH_INSTALL=1
@@ -54,6 +54,10 @@ set +e
     FC_BOOT_PROFILE=1 tests/firecracker/run.sh
     if [ "$(uname -m)" = x86_64 ]; then
         node tests/firecracker/host.mjs --guest-log "$results/verification.txt"
+        if [ "$1" = --hosted ]; then
+            export FC_RAM_ROOT=1
+            run_series ram-pressure 121 sh tests/firecracker/pressure.sh
+        fi
     fi
     exit "$rc"
 ) > "$results/verification.txt" 2>&1

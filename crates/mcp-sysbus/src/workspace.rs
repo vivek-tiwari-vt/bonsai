@@ -130,6 +130,11 @@ fn parent_dir(root: &Path, path: &Path) -> Result<File> {
 }
 
 fn split(path: &str) -> Result<(&Path, &[u8])> {
+    // Keep the separator so even "/leaf" goes through root-component rejection.
+    let (parent, leaf) = path.split_at(path.rfind('/').map_or(0, |i| i + 1));
+    if !matches!(leaf, "" | "." | "..") {
+        return Ok((Path::new(parent), leaf.as_bytes()));
+    }
     let path = Path::new(path);
     match (path.parent(), path.file_name()) {
         (Some(dir), Some(leaf)) => Ok((dir, leaf.as_encoded_bytes())),
@@ -348,6 +353,21 @@ pub fn run(root: &Path, name: &str, args: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transfer_split_matches_unix_components() {
+        for prefix in ["", "/", "//", "./", "../", "a/../", "d//", "é/./"] {
+            for suffix in ["", ".", "..", "a", "é", "x/", "x/.", "a\0b"] {
+                let s = format!("{prefix}{suffix}");
+                let path = Path::new(&s);
+                assert_eq!(
+                    split(&s).ok(),
+                    path.parent()
+                        .zip(path.file_name().map(|name| name.as_encoded_bytes()))
+                );
+            }
+        }
+    }
 
     #[test]
     fn new_files_are_private_and_replacements_preserve_old_readers() {

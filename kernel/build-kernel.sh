@@ -27,6 +27,9 @@ case $(uname -m) in
         arch=x86; image=bzImage ;;
     *) echo "Unsupported builder architecture" >&2; exit 1 ;;
 esac
+if [ "$arch" = x86 ] && [ "$target" = build/kernel ]; then
+    profile="$profile /src/kernel/x86-headless.config"
+fi
 mkdir -p build "$cache"
 if [ ! -f "$src/.extracted" ]; then
     if [ ! -f "build/$archive" ]; then

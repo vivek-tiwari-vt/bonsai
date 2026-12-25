@@ -42,7 +42,7 @@ pub(super) fn transfer_batch(
         name.push(0);
         let leaf = CStr::from_bytes_with_nul(&name).map_err(Error::other)?;
         let parent = match &pinned {
-            Some((last, fd)) if *last == dir => fd,
+            Some((last, fd)) if last.as_os_str() == dir.as_os_str() => fd,
             _ => &pinned.insert((dir, parent_dir(root, dir)?)).1,
         };
         if let Some(values) = writes {

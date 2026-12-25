@@ -14,7 +14,7 @@ builder:
 	$(ENGINE) build -t $(BUILDER) .
 
 KERNEL_INPUTS = kernel/build-kernel.sh kernel/microvm.config kernel/virtio.config kernel/arm64.config kernel/x86.config Containerfile
-build/kernel: $(KERNEL_INPUTS) | builder
+build/kernel: $(KERNEL_INPUTS) kernel/x86-headless.config | builder
 	$(RUN) kernel/build-kernel.sh
 
 kernel: build/kernel
@@ -171,7 +171,7 @@ verify-branch-rollback: FLAGS = --branches
 verify-mcp: FLAGS = --mcp
 build/bench: tests/boot_bench/run.rs tests/boot_bench/hvf.args tests/boot_bench/probe.sh tests/branch_rollback/probe.sh tests/security_redteam/probe.sh tests/mcp/probe.sh tests/desktop/probe.sh tests/models/probe.sh tests/compat/probe.sh tests/compat/wine-probe.sh
 	mkdir -p build
-	$(RUSTC) --edition 2024 $< -o $@
+	$(RUSTC) --edition 2024 -C opt-level=s -C strip=symbols $< -o $@
 
 ifeq ($(ACCEL),tcg)
 smoke verify-boot-ram verify-branch-rollback verify-mcp: all

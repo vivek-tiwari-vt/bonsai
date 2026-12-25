@@ -3,7 +3,8 @@ use super::{Job, Jobs, pid};
 use crate::{Result, number};
 use serde_json::{Value, json};
 use std::io::Error;
-use std::path::Path;
+use std::os::unix::fs::FileExt;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
@@ -63,10 +64,32 @@ impl Resources {
     }
 
     pub(super) fn quota(&mut self, group: &Path, target: u64) -> Result<()> {
-        if self.effective != target {
-            fs::write(group.join("cpu.max"), format!("{} 100000", target * 100))?;
-            self.effective = target;
+        self.apply_quota(target, None, || group.join("cpu.max"))
+    }
+
+    pub(super) fn apply_quota(
+        &mut self,
+        target: u64,
+        cache: Option<&mut Option<fs::File>>,
+        path: impl FnOnce() -> PathBuf,
+    ) -> Result<()> {
+        if self.effective == target {
+            return Ok(());
         }
+        let value = format!("{} 100000", target * 100);
+        if let Some(slot) = cache {
+            let file = match slot {
+                Some(file) => file,
+                None => slot.insert(fs::File::options().write(true).open(path())?),
+            };
+            // A cgroup quota is one complete command, always at offset zero.
+            if file.write_at(value.as_bytes(), 0)? != value.len() {
+                return Err(Error::other("short CPU quota write"));
+            }
+        } else {
+            fs::write(path(), value)?;
+        }
+        self.effective = target;
         Ok(())
     }
 
@@ -179,4 +202,30 @@ impl Job {
         }
         self.leader
     }
+}
+
+#[test]
+fn quota_cache_reuses_one_handle_and_requires_complete_writes() {
+    let mut policy = Resources::new(&json!({})).unwrap();
+    let path = std::env::temp_dir().join(format!("bonsai-quota-{}", std::process::id()));
+    let fixture = fs::File::create_new(&path).unwrap();
+    let mut slot = None;
+    policy
+        .apply_quota(150, Some(&mut slot), || path.clone())
+        .unwrap();
+    fs::remove_file(&path).unwrap();
+    policy
+        .apply_quota(200, Some(&mut slot), || panic!("reopened"))
+        .unwrap();
+    let mut data = [0; 12];
+    fixture.read_exact_at(&mut data, 0).unwrap();
+    assert_eq!(&data, b"20000 100000");
+    assert_eq!(fixture.metadata().unwrap().len(), 12);
+    slot = Some(fs::File::open("/dev/null").unwrap());
+    assert!(
+        policy
+            .apply_quota(300, Some(&mut slot), || panic!("reopened"))
+            .is_err()
+    );
+    assert_eq!(policy.effective, 200);
 }

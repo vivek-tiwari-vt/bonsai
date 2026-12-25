@@ -8,6 +8,16 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 fn request(listener: &UnixListener, method: &str, expected: Value) -> UnixStream {
+    let (stream, data) = receive(listener, method);
+    if expected.is_null() {
+        assert!(data.is_empty());
+    } else {
+        assert_eq!(serde_json::from_slice::<Value>(&data).unwrap(), expected);
+    }
+    stream
+}
+
+fn receive(listener: &UnixListener, method: &str) -> (UnixStream, Vec<u8>) {
     listener.set_nonblocking(true).unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     let stream = loop {
@@ -39,12 +49,7 @@ fn request(listener: &UnixListener, method: &str, expected: Value) -> UnixStream
     }
     let mut data = vec![0; len];
     reader.read_exact(&mut data).unwrap();
-    if expected.is_null() {
-        assert_eq!(len, 0);
-    } else {
-        assert_eq!(serde_json::from_slice::<Value>(&data).unwrap(), expected);
-    }
-    stream
+    (stream, data)
 }
 
 fn reply(mut socket: UnixStream, code: u16, value: Value) {
@@ -59,6 +64,62 @@ fn reply(mut socket: UnixStream, code: u16, value: Value) {
         body.len()
     )
     .unwrap();
+}
+
+#[test]
+fn ram_boot_supplies_immutable_image_without_a_drive() {
+    let dir = std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("fc-{}-initrd", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let root = dir.join("root");
+    let kernel = dir.join("kernel");
+    let socket = dir.join("s");
+    let listener = UnixListener::bind(&socket).unwrap();
+    fs::write(&kernel, b"test").unwrap();
+    fs::write(&root, b"hsqs").unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_vm-freezer"));
+    command
+        .arg(&socket)
+        .arg("start-ram")
+        .arg(&kernel)
+        .arg(&root)
+        .stderr(Stdio::piped());
+    assert!(!command.output().unwrap().status.success());
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o444)).unwrap();
+    let mut child = command.spawn().unwrap();
+    reply(
+        request(
+            &listener,
+            "PUT /machine-config",
+            json!({"vcpu_count":1,"mem_size_mib":128}),
+        ),
+        204,
+        Value::Null,
+    );
+    let (stream, data) = receive(&listener, "PUT /boot-source");
+    let body: Value = serde_json::from_slice(&data).unwrap();
+    assert_eq!(body["initrd_path"], json!(root));
+    assert_eq!(body["kernel_image_path"], json!(kernel));
+    assert!(
+        body["boot_args"]
+            .as_str()
+            .unwrap()
+            .ends_with(" root=/dev/ram0 ro")
+    );
+    reply(stream, 204, Value::Null);
+    reply(
+        request(
+            &listener,
+            "PUT /actions",
+            json!({"action_type":"InstanceStart"}),
+        ),
+        204,
+        Value::Null,
+    );
+    assert!(child.wait().unwrap().success());
+    fs::remove_dir_all(dir).unwrap();
 }
 
 fn run(case: &str) {

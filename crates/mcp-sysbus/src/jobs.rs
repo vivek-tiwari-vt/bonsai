@@ -174,6 +174,7 @@ struct Job {
     breaker: Breaker,
     child: Child,
     leader: Option<u32>,
+    quota_file: Option<fs::File>,
     resources: Resources,
     budget: Budget,
     profile: Option<Profile>,
@@ -222,6 +223,7 @@ impl Job {
         if self.status.is_none() {
             self.status = self.child.try_wait()?;
             if self.status.is_some() {
+                self.quota_file = None;
                 if let Some(profile) = &mut self.profile {
                     profile.finish();
                 }
@@ -240,7 +242,6 @@ impl Job {
     }
 
     fn summary(&self, id: u64) -> Value {
-        let group = vm_freezer::group(self.child.id());
         let live = self.status.is_none();
         let mut fields = self.limits(id);
         fields["running"] = json!(live);
@@ -257,6 +258,7 @@ impl Job {
             fields["memory_history_samples"] = json!(profile.samples);
         }
         if live {
+            let group = vm_freezer::group(self.child.id());
             fields["cpu_us"] = json!(vm_freezer::cpu_us(&group).ok());
             fields["memory_bytes"] = json!(self.memory_current());
             fields["frozen"] = json!(vm_freezer::frozen(&group).ok());
@@ -342,6 +344,7 @@ impl Job {
             breaker,
             child,
             leader: None,
+            quota_file: None,
             resources,
             budget,
             profile: None,
@@ -400,7 +403,7 @@ fn registry_with_limit(setting: Option<&str>, descriptors: libc::rlim_t) -> Resu
         .ok()
         .filter(|n| (1..=512).contains(n))
         .ok_or_else(|| Error::other("BONSAI_MAX_JOBS must be between 1 and 512"))?;
-    // Two readers and optional telemetry per job, 8 shared descriptors per
+    // Two readers and either telemetry or a quota file per job, 8 shared descriptors per
     // client, plus the listener, clients, spawn and workspace reads.
     let needed = 3 * active_limit + 128;
     if descriptors < needed as libc::rlim_t {
@@ -583,7 +586,7 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
             active += usize::from(job.status.is_none());
         }
         if name == "sys.proc.memory" {
-            return Ok(jobs.memory()?.summary(active, jobs.active_limit));
+            return Ok(jobs.memory(true)?.summary(active, jobs.active_limit));
         }
         if active >= jobs.active_limit {
             return Err(Error::other("too many active services"));
@@ -593,7 +596,7 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
             return Err(Error::other("idle_ms must be between 50 and 60000"));
         }
         let profile = jobs.profile(args)?;
-        let budget = jobs.memory()?.admit(args, profile.as_ref())?;
+        let budget = jobs.admit_memory(args, profile.as_ref())?;
         let evict = jobs.eviction()?;
         let job = jobs.start(args, Duration::from_millis(ms), budget, profile)?;
         if let Some(id) = evict {

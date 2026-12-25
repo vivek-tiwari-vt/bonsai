@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 struct Worker {
     branch: Option<String>,
     socket: UnixStream,
+    frame: Vec<u8>,
     child: Child,
     last: Instant,
 }
@@ -38,7 +39,7 @@ const REPLY: usize = 256 * 1024;
 // carry just contents. Validate the entire frame before writing the first file.
 const WRITES: u8 = 0x80;
 
-fn pack(name: &str, value: &Value) -> Option<Vec<u8>> {
+fn pack(name: &str, value: &Value, bytes: &mut Vec<u8>) -> Option<()> {
     let (items, extra): (&[Value], &[Value]) = match name {
         "" => (value.get("contents")?.as_array()?, &[]),
         "sys.fs.transfer" => {
@@ -74,14 +75,14 @@ fn pack(name: &str, value: &Value) -> Option<Vec<u8>> {
         return None;
     }
     let count = items.len() as u8 | if extra.is_empty() { 0 } else { WRITES };
-    let mut bytes = Vec::with_capacity(4 + len);
+    bytes.reserve(4 + len);
     bytes.extend_from_slice(&[0, 0, 0, 0, count]);
     for item in items.iter().chain(extra) {
         let text = item.as_str()?.as_bytes();
         bytes.extend_from_slice(&(text.len() as u16).to_le_bytes());
         bytes.extend_from_slice(text);
     }
-    Some(bytes)
+    Some(())
 }
 
 fn unpack(bytes: &[u8], limit: usize) -> Result<(usize, Vec<&str>)> {
@@ -110,27 +111,33 @@ fn unpack(bytes: &[u8], limit: usize) -> Result<(usize, Vec<&str>)> {
     Ok((count, items))
 }
 
-fn send(socket: &mut UnixStream, name: &str, value: &Value) -> Result<()> {
-    if let Some(mut bytes) = pack(name, value) {
+fn send(socket: &mut UnixStream, bytes: &mut Vec<u8>, name: &str, value: &Value) -> Result<()> {
+    bytes.clear();
+    if pack(name, value, bytes).is_some() {
         let len = (bytes.len() - 4) as u32;
         bytes[..4].copy_from_slice(&(len | RAW).to_le_bytes());
-        return socket.write_all(&bytes);
+        return socket.write_all(bytes);
     }
-    let mut bytes = Vec::from([0; 4]);
+    bytes.extend_from_slice(&[0; 4]);
     if name.is_empty() {
-        serde_json::to_writer(&mut bytes, value)?;
+        serde_json::to_writer(&mut *bytes, value)?;
     } else {
-        serde_json::to_writer(&mut bytes, &(name, value))?;
+        serde_json::to_writer(&mut *bytes, &(name, value))?;
     }
     let len = bytes.len() - 4;
     if len > REPLY {
         return Err(Error::other("workspace reply exceeds 256 KiB"));
     }
     bytes[..4].copy_from_slice(&(len as u32).to_le_bytes());
-    socket.write_all(&bytes)
+    socket.write_all(bytes)
 }
 
-fn receive(socket: &mut UnixStream, limit: usize) -> Result<(bool, Vec<u8>)> {
+// The private socket is strictly request/reply. Reuse its allocation in both directions.
+fn receive<'a>(
+    socket: &mut UnixStream,
+    frame: &'a mut Vec<u8>,
+    limit: usize,
+) -> Result<(bool, &'a [u8])> {
     let mut header = [0; 4];
     socket.read_exact(&mut header)?;
     let header = u32::from_le_bytes(header);
@@ -138,17 +145,18 @@ fn receive(socket: &mut UnixStream, limit: usize) -> Result<(bool, Vec<u8>)> {
     if size > limit {
         return Err(Error::other("workspace frame too large"));
     }
-    let mut bytes = vec![0; size];
-    socket.read_exact(&mut bytes)?;
+    frame.resize(size, 0);
+    let bytes = frame.as_mut_slice();
+    socket.read_exact(bytes)?;
     Ok((header & RAW != 0, bytes))
 }
 
-fn response(socket: &mut UnixStream) -> Result<Value> {
-    let (raw, bytes) = receive(socket, REPLY)?;
+fn response(socket: &mut UnixStream, frame: &mut Vec<u8>) -> Result<Value> {
+    let (raw, bytes) = receive(socket, frame, REPLY)?;
     if !raw {
-        return Ok(serde_json::from_slice(&bytes)?);
+        return Ok(serde_json::from_slice(bytes)?);
     }
-    let (count, items) = unpack(&bytes, REPLY)?;
+    let (count, items) = unpack(bytes, REPLY)?;
     let mut args = serde_json::json!({"bytes":bytes.len()-1-2*count});
     args["contents"] = Value::Array(items.into_iter().map(Value::from).collect());
     Ok(args)
@@ -175,6 +183,7 @@ impl Worker {
         Ok(Self {
             branch: branch.map(str::to_owned),
             socket,
+            frame: Vec::new(),
             child,
             last: Instant::now(),
         })
@@ -199,8 +208,8 @@ pub fn reusing(name: &str, args: &Value) -> Result<Value> {
             *slot = Some(Worker::start(branch)?);
         }
         let worker = slot.as_mut().unwrap();
-        let result =
-            send(&mut worker.socket, name, args).and_then(|_| response(&mut worker.socket));
+        let result = send(&mut worker.socket, &mut worker.frame, name, args)
+            .and_then(|_| response(&mut worker.socket, &mut worker.frame));
         worker.last = Instant::now();
         if result.is_err() {
             // Don't replay a write when a reply was lost.
@@ -219,8 +228,9 @@ pub(super) fn serve(root: &Path) -> Result<Value> {
     socket.set_read_timeout(Some(Duration::from_secs(30)))?;
     socket.set_write_timeout(Some(Duration::from_secs(30)))?;
     let mut index = None;
+    let mut frame = Vec::new();
     loop {
-        let (raw, bytes) = match receive(&mut socket, REQUEST) {
+        let (raw, bytes) = match receive(&mut socket, &mut frame, REQUEST) {
             Err(e)
                 if matches!(
                     e.kind(),
@@ -234,11 +244,11 @@ pub(super) fn serve(root: &Path) -> Result<Value> {
             other => other?,
         };
         let reply = if raw {
-            let (count, items) = unpack(&bytes, REQUEST)?;
+            let (count, items) = unpack(bytes, REQUEST)?;
             let (paths, contents) = items.split_at(count);
             context::transfer_batch(root, paths, (!contents.is_empty()).then_some(contents))
         } else {
-            let request: Value = serde_json::from_slice(&bytes)?;
+            let request: Value = serde_json::from_slice(bytes)?;
             match request[0].as_str() {
                 Some("sys.fs.context") => context::request(root, &request[1], Some(&mut index)),
                 Some("sys.fs.transfer") => context::transfer(root, &request[1]),
@@ -246,33 +256,36 @@ pub(super) fn serve(root: &Path) -> Result<Value> {
             }
         };
         let value = reply.unwrap_or_else(|e| serde_json::json!({"error":e.to_string()}));
-        send(&mut socket, "", &value)?;
+        send(&mut socket, &mut frame, "", &value)?;
     }
 }
 
 #[test]
 fn private_transfer_frames_preserve_bytes_and_bounds() {
     let (mut a, mut b) = UnixStream::pair().unwrap();
+    let mut frame = Vec::new();
     let value = serde_json::json!({"paths":["a","b"],"contents":["", "x\n€\0"]});
-    send(&mut a, "sys.fs.transfer", &value).unwrap();
-    let (raw, bytes) = receive(&mut b, REQUEST).unwrap();
+    send(&mut a, &mut frame, "sys.fs.transfer", &value).unwrap();
+    let (raw, bytes) = receive(&mut b, &mut frame, REQUEST).unwrap();
     assert!(raw);
     assert_eq!(
-        unpack(&bytes, REQUEST).unwrap(),
+        unpack(bytes, REQUEST).unwrap(),
         (2, vec!["a", "b", "", "x\n€\0"])
     );
-    assert!(unpack(&bytes, REPLY).is_err());
+    assert!(unpack(bytes, REPLY).is_err());
     for n in 0..bytes.len() {
         assert!(unpack(&bytes[..n], REQUEST).is_err());
     }
+    let storage = frame.as_ptr();
     let paths = serde_json::json!({"paths":["a","b"]});
-    send(&mut a, "sys.fs.transfer", &paths).unwrap();
-    let (raw, bytes) = receive(&mut b, REQUEST).unwrap();
+    send(&mut a, &mut frame, "sys.fs.transfer", &paths).unwrap();
+    let (raw, bytes) = receive(&mut b, &mut frame, REQUEST).unwrap();
     assert!(raw);
-    assert_eq!(unpack(&bytes, REQUEST).unwrap(), (2, vec!["a", "b"]));
+    assert_eq!(unpack(bytes, REQUEST).unwrap(), (2, vec!["a", "b"]));
+    assert_eq!(frame.as_ptr(), storage);
     let reply = serde_json::json!({"contents":value["contents"],"bytes":6});
-    send(&mut a, "", &reply).unwrap();
-    assert_eq!(response(&mut b).unwrap(), reply);
+    send(&mut a, &mut frame, "", &reply).unwrap();
+    assert_eq!(response(&mut b, &mut frame).unwrap(), reply);
     for malformed in [
         &[0][..],
         &[65],
@@ -283,20 +296,21 @@ fn private_transfer_frames_preserve_bytes_and_bounds() {
         assert!(unpack(malformed, REPLY).is_err());
     }
     let oversized = serde_json::json!({"contents": ["\0".repeat(32768), "\0".repeat(32768)]});
-    assert!(send(&mut a, "", &oversized).is_err());
+    assert!(send(&mut a, &mut frame, "", &oversized).is_err());
 }
 
 #[test]
 fn bounded_frames_cannot_mix_transfer_and_search() {
     let (mut a, mut b) = UnixStream::pair().unwrap();
+    let mut frame = Vec::new();
     let value = serde_json::json!({"query":"x\ny"});
-    send(&mut a, "sys.fs.context", &value).unwrap();
-    let (raw, bytes) = receive(&mut b, REQUEST).unwrap();
+    send(&mut a, &mut frame, "sys.fs.context", &value).unwrap();
+    let (raw, bytes) = receive(&mut b, &mut frame, REQUEST).unwrap();
     assert!(!raw);
     assert_eq!(
         serde_json::from_slice::<Value>(&bytes).unwrap(),
         serde_json::json!(["sys.fs.context", value])
     );
     a.write_all(&65537u32.to_le_bytes()).unwrap();
-    assert!(receive(&mut b, 65536).is_err());
+    assert!(receive(&mut b, &mut frame, 65536).is_err());
 }

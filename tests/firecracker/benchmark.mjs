@@ -19,7 +19,8 @@ const ready = "AGENTOS_MCP_READY";
 // The socket file appears at bind(), before listen(). Wait for the server's
 // startup announcement to avoid issuing the first command to a bound-only
 // socket under CPU contention. No sleeps or replays of controller requests.
-async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, capture) {
+async function attempt({firecracker, freezer, kernel, image, fresh, ramRoot}, dir, row, capture) {
+  if (ramRoot) row.ramRoot = true;
   const restore = row.kind === "firecracker-restore";
   const name = row.kind + row.round + ".sock";
   const socket = dir + "/" + name;
@@ -109,7 +110,7 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
       row.commandMs = elapsed();
       row.ok = true;
     } else {
-      await run("start", kernel, root);
+      await run(ramRoot ? "start-ram" : "start", kernel, root);
       // Record the host command completion separately from the guest markers.
       // Under load the console may be serviced before the command exits.
       row.startAckMs = elapsed();
@@ -121,13 +122,24 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
         'claim=retained && echo seed > /workspace/probe && echo FC_"SEEDED"\n');
       await wait(() => output.includes("FC_SEEDED") && output.includes(prompt));
       row.commandMs = elapsed();
-      if (capture) {
-        const before = performance.now();
-        await run("full", state, ram);
-        row.snapshotMs = performance.now() - before;
-        row.memoryBytes = statSync(ram).size;
-        if (row.memoryBytes !== 128 * 1024 * 1024 || !statSync(state).size) throw Error("Bad snapshot size");
-      }
+    }
+    if (ramRoot) {
+      // Verify RAM disk 0 (major 1, minor 0) and a private job after the same timed command.
+      output = "";
+      send("grep -q ' 1:0 / / ro[ ,].* - squashfs ' /proc/self/mountinfo && " +
+        "AGENT_PIDS=12 agentd run /bin/sh -ec 'test $$ = 1; test \"$(id -u)\" = 1000; " +
+        "test \"$(cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/pids.max)\" = 12' " +
+        '&& echo FC_"RAM_OK" || echo FC_"RAM_FAIL"\n');
+      await wait(() => output.includes("FC_RAM_FAIL") || output.includes("FC_RAM_OK") && output.endsWith(prompt));
+      if (output.includes("FC_RAM_FAIL")) throw Error("RAM root or isolation check failed");
+      row.ramRootVerified = true;
+    }
+    if (capture) {
+      const before = performance.now();
+      await run("full", state, ram);
+      row.snapshotMs = performance.now() - before;
+      row.memoryBytes = statSync(ram).size;
+      if (row.memoryBytes !== 128 * 1024 * 1024 || !statSync(state).size) throw Error("Bad snapshot size");
     }
   } catch (e) {
     row.ok = false;
@@ -179,6 +191,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   await benchmark({
     fresh:env.FRESH_INSTALL === "1",
+    ramRoot:env.FC_RAM_ROOT === "1",
     firecracker:env.FIRECRACKER || "firecracker",
     freezer:env.VM_FREEZER || "build/host-target/release/vm-freezer",
     kernel:realpathSync(env.KERNEL || (process.arch === "x64" ? "build/vmlinux" : "build/kernel")),

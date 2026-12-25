@@ -161,8 +161,17 @@ fn immutable_root(root: &str) -> io::Result<(u64, u64, u64, i64, i64)> {
     Ok(identity(&meta))
 }
 
-fn start(socket: &str, kernel: &str, root: &str, profile: bool) -> io::Result<()> {
+enum Boot {
+    Disk,
+    Profile,
+    Ram,
+}
+
+fn start(socket: &str, kernel: &str, root: &str, mode: Boot) -> io::Result<()> {
     let original = immutable_root(root)?;
+    if matches!(mode, Boot::Ram) && original.2 > 4 * 1024 * 1024 {
+        return Err(Error::other("RAM root exceeds 4 MiB"));
+    }
     if !Path::new(kernel).is_file() || fs::canonicalize(kernel)? != Path::new(kernel) {
         return Err(Error::other("use the absolute canonical guest kernel path"));
     }
@@ -192,26 +201,27 @@ fn start(socket: &str, kernel: &str, root: &str, profile: bool) -> io::Result<()
     }
     // The extra printk traffic changes boot time. Only a separate diagnostic
     // launch may enable it, never a timed start or a restored snapshot.
-    if profile {
+    if matches!(mode, Boot::Profile) {
         boot_args.push_str(" initcall_debug log_buf_len=512K");
     }
-    request(
-        socket,
-        "PUT",
-        "/boot-source",
-        json!({
-            "kernel_image_path":kernel,
-            "boot_args":boot_args
-        }),
-    )?;
-    request(
-        socket,
-        "PUT",
-        "/drives/root",
-        json!({
-            "drive_id":"root","path_on_host":root,"is_root_device":true,"is_read_only":true
-        }),
-    )?;
+    let mut source = json!({"kernel_image_path":kernel});
+    if matches!(mode, Boot::Ram) {
+        // Feed the exact immutable SquashFS to the kernel without VirtIO disk exits.
+        source["initrd_path"] = json!(root);
+        boot_args.push_str(" root=/dev/ram0 ro");
+    }
+    source["boot_args"] = json!(boot_args);
+    request(socket, "PUT", "/boot-source", source)?;
+    if !matches!(mode, Boot::Ram) {
+        request(
+            socket,
+            "PUT",
+            "/drives/root",
+            json!({
+                "drive_id":"root","path_on_host":root,"is_root_device":true,"is_read_only":true
+            }),
+        )?;
+    }
     if original != immutable_root(root)? {
         return Err(Error::other("root changed while configuring VM"));
     }
@@ -327,8 +337,9 @@ fn execute(args: &[&str]) -> io::Result<()> {
             timeline::checkpoint(socket, root, store, label)
         }
         [socket, "rewind", root, store, label] => timeline::rewind(socket, root, store, label),
-        [socket, "start", kernel, root] => start(socket, kernel, root, false),
-        [socket, "start-profile", kernel, root] => start(socket, kernel, root, true),
+        [socket, "start", kernel, root] => start(socket, kernel, root, Boot::Disk),
+        [socket, "start-profile", kernel, root] => start(socket, kernel, root, Boot::Profile),
+        [socket, "start-ram", kernel, root] => start(socket, kernel, root, Boot::Ram),
         [socket, op @ ("pause" | "resume")] => {
             let state = if *op == "pause" { "Paused" } else { "Resumed" };
             request(socket, "PATCH", "/vm", json!({"state":state}))?;
@@ -351,7 +362,7 @@ fn execute(args: &[&str]) -> io::Result<()> {
             branch(source, root, state, memory, targets)
         }
         _ => Err(Error::other(
-            "usage: vm-freezer timeline STORE or vm-freezer SOCKET start KERNEL ROOT|start-profile KERNEL ROOT|pause|resume|full STATE MEMORY|diff STATE MEMORY|restore STATE MEMORY|branch ROOT STATE MEMORY TARGET...|checkpoint ROOT STORE LABEL|rewind ROOT STORE LABEL",
+            "usage: vm-freezer timeline STORE or vm-freezer SOCKET start KERNEL ROOT|start-profile KERNEL ROOT|start-ram KERNEL ROOT|pause|resume|full STATE MEMORY|diff STATE MEMORY|restore STATE MEMORY|branch ROOT STATE MEMORY TARGET...|checkpoint ROOT STORE LABEL|rewind ROOT STORE LABEL",
         )),
     }
 }

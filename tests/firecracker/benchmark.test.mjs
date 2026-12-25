@@ -33,8 +33,8 @@ test("cold and restore samples require console evidence", async () => {
       let state, announced = false;
       createServer(socket => socket.on("data", data => {
         state = data.toString();
-        if (state === "start") {
-          if (process.argv[3].endsWith("cold2.sock")) process.stdout.write("AGENTOS_INIT_US=42\\nAGENTOS_MCP_READY\\nagent");
+        if (state === "start" || state === "start-ram") {
+          if (state === "start-ram" || process.argv[3].endsWith("cold2.sock")) process.stdout.write("AGENTOS_INIT_US=42\\nAGENTOS_MCP_READY\\nagent");
           setImmediate(() => process.stdout.write("agentos# "));
         }
         if (!announced) process.exit(4);
@@ -46,7 +46,12 @@ test("cold and restore samples require console evidence", async () => {
         const command = data.toString();
         process.stdout.write(command);
         if (state === "restore" && command.includes("ACTIVE")) process.stdout.write("FC_ACTIVE\\nagentos# ");
-        if (command.includes("claim=retained") && state === "start") process.stdout.write("FC_SEEDED\\nagentos# ");
+        if (command.includes("claim=retained") && state.startsWith("start")) process.stdout.write("FC_SEEDED\\nagentos# ");
+        if (command.includes("/proc/self/mountinfo")) {
+          const valid = ["start-ram","restore"].includes(state) && !process.argv[3].endsWith("cold1.sock") &&
+            ["1:0 / / ro", "squashfs", "id -u", "pids.max"].every(key => command.includes(key));
+          process.stdout.write(valid ? "FC_RAM_OK\\nagentos# " : "FC_RAM_FAIL\\nagentos# ");
+        }
         if (command.includes("claim") && state === "restore" && process.argv[3].endsWith("restore1.sock")) {
           process.stdout.write("FC_RESTORED\\n");
         }
@@ -57,13 +62,13 @@ test("cold and restore samples require console evidence", async () => {
       import {connect} from "node:net";
       import {writeFileSync, truncateSync, statSync} from "node:fs";
       const [socket, op, a, b] = process.argv.slice(2);
-      if (op === "start" && a.endsWith("/kernel") && (statSync(a).mode & 0o777) !== 0o400) process.exit(3);
+      if (op.startsWith("start") && a.endsWith("/kernel") && (statSync(a).mode & 0o777) !== 0o400) process.exit(3);
       if (op === "full") {
         writeFileSync(a,"state");
         writeFileSync(b,"");
         truncateSync(b,128*1024*1024);
       } else {
-        if (op === "start" && (statSync(b).mode & 0o222)) process.exit(2);
+        if (op.startsWith("start") && (statSync(b).mode & 0o222)) process.exit(2);
         connect(socket).end(op);
       }
     `);
@@ -96,6 +101,16 @@ test("cold and restore samples require console evidence", async () => {
     assert(fresh[1].commandMs >= fresh[1].shellMs);
     assert.equal(fresh[2].ok,true);
     assert.equal(fresh[2].freshInstall,undefined);
+    assert(fresh.every(row=>row.ramRoot===undefined));
+    const ram = [];
+    await benchmark({...config, fresh:true, ramRoot:true, restores:1}, row => ram.push(row));
+    assert.equal(ram.length,3);
+    assert(ram.every(row=>row.ramRoot===true));
+    assert.match(ram[0].error,/RAM root or isolation/);
+    assert.equal(ram[0].ok,false);
+    assert(ram[1].ramRootVerified && ram[1].freshInstall && ram[1].memoryBytes===128*1024*1024);
+    assert.equal(ram[1].ok,ram[1].shellMs < 100);
+    assert(ram[2].ramRootVerified && ram[2].ok);
     await assert.rejects(benchmark({...config,boots:0}, () => {}), /attempts/);
   } finally {
     rmSync(dir,{recursive:true,force:true});
