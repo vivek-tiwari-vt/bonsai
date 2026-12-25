@@ -41,9 +41,10 @@ function boots(name,samples,fresh,count=100) {
 }
 const nativeStage=existsSync(join(directory,"ordinary.jsonl")) ||
   existsSync(join(directory,"ordinary2.jsonl")) || rows("fresh").some(r=>Object.hasOwn(r,"stagedFiles"));
-const extended=["first","background","background2"].some(n=>existsSync(join(directory,n+".jsonl")));
+const background=["background","background2","ordinary-background","ordinary-background2"];
+const extended=["first",...background].some(n=>existsSync(join(directory,n+".jsonl")));
 for (const [name,fresh,loaded] of [
-  ...(extended ? [["first",true],["background",true,true],["background2",true,true]] : []),
+  ...(extended ? [["first",true],...background.map(n=>[n,true,true])] : []),
   ["qemu"],["qloaded",true,true],["installed"],["fresh",true],
   ...(nativeStage ? [["ordinary",true,true],["ordinary2",true,true]] : []),
   ["loaded",true,true],["repeat",true,true],["utility",true,true],
@@ -56,13 +57,16 @@ for (const [name,fresh,loaded] of [
     const pressure = series.pop();
     assert(pressure.kind==="sustained" && pressure.count===128 && positive(pressure.minCpuUs) &&
       pressure.ok===true && pressure.runs===100 && pressure.cpus==="4" &&
-      pressure.qos===(name.startsWith("background")?"background":name==="utility"?"utility":"default"),name);
+      pressure.qos===(background.includes(name)?"background":name==="utility"?"utility":"default"),name);
+    if (extended) assert(positive(pressure.elapsedMs) && positive(pressure.totalCpuUs) &&
+      pressure.totalCpuUs>=pressure.minCpuUs*pressure.count,name+" CPU progress");
   }
   const qemu = name==="qemu" || name==="qloaded";
   assert(series.every(r=>r.kind==="strict" && r.vmm===(qemu?undefined:"fixed-hvf")),name);
   if (nativeStage) {
     const copies=fresh===true ? 3 : fresh==="images" ? 2 : fresh==="guest" ? 1 : 0;
     for (const r of series) {
+      assert(positive(r.endToEndMs) && r.endToEndMs>=r.shellMs,name+" incomplete endToEndMs");
       assert.equal(r.vmmCopy,name.startsWith("ordinary") ? true : undefined,name+" copy mode");
       assert.equal(r.stagedFiles,copies||undefined,name+" staged files");
       if (copies) assert(positive(r.stageMs) && r.endToEndMs+0.002>=r.stageMs+r.shellMs,name+" staging time");
@@ -182,6 +186,7 @@ if (process.argv[3]) {
       if ((extended && mode==="hardware-kvm") || existsSync(join(process.argv[3],"ram-pressure.jsonl"))) {
         names.push("ram-pressure");
       }
+      if (existsSync(join(process.argv[3],"core-pressure.jsonl"))) names.push("core-pressure");
       const log=readFileSync(join(process.argv[3],"verification.txt"),"utf8");
       if (nativeStage || /^GUEST_CPU /m.test(log) || existsSync(join(process.argv[3],"container.json"))) {
         checkGuest(log);
@@ -197,6 +202,16 @@ if (process.argv[3]) {
     if (name.endsWith("pressure")) {
       const load = series.pop();
       assert(load.kind==="firecracker-pressure" && load.ok===true && load.count===128 && positive(load.minCpuMs));
+      if (name==="core-pressure") {
+        const cpus = value => {
+          assert.match(value,/^\d+(,\d+)*$/);
+          return value.split(",").map(Number);
+        };
+        const reserved=cpus(load.reservedCore), workers=cpus(load.workers);
+        const all=[...reserved,...workers];
+        assert(reserved[0]===load.foreground && all.length===load.cpus &&
+          new Set(all).size===all.length,"invalid reserved CPU placement");
+      } else assert.equal(load.reservedCore,undefined,"unexpected CPU reservation");
     }
     assert.equal(series.length,120);
     const ram = name==="ram-pressure" ? true : undefined;
