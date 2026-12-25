@@ -451,4 +451,60 @@ mod tests {
         assert!(frame(&mut vec![0; LIMIT as usize + 1].as_slice()).is_err());
         assert!(frame(&mut &b"incomplete"[..]).is_err());
     }
+
+    #[test]
+    fn port_retries_and_frames_a_nonblocking_stream() -> Result<()> {
+        let (device, mut peer) = UnixStream::pair()?;
+        device.set_nonblocking(true)?;
+        peer.set_nonblocking(true)?;
+        let mut port = Port(std::os::fd::OwnedFd::from(device).into());
+        // Supply input only after EAGAIN so the poll path runs without a timer.
+        let mut byte = [0];
+        port.transfer(libc::POLLIN, |file| {
+            let result = file.read(&mut byte);
+            if result
+                .as_ref()
+                .is_err_and(|e| e.kind() == io::ErrorKind::WouldBlock)
+            {
+                peer.write_all(b"!first\nsecond\npartial")?;
+                peer.shutdown(Shutdown::Write)?;
+            }
+            result
+        })?;
+        assert_eq!(byte, *b"!");
+        let mut input = BufReader::with_capacity(2, port);
+        assert_eq!(frame(&mut input)?, b"first\n");
+        assert_eq!(frame(&mut input)?, b"second\n");
+        assert!(frame(&mut input).is_err());
+        assert!(frame(&mut input)?.is_empty());
+        input.get_mut().write_all(b"ok")?;
+        let mut reply = [0; 2];
+        peer.read_exact(&mut reply)?;
+        assert_eq!(reply, *b"ok");
+        Ok(())
+    }
+
+    #[test]
+    fn bridge_retries_only_idle_timeouts() {
+        struct TimeoutOnce(bool);
+        impl Read for TimeoutOnce {
+            fn read(&mut self, _: &mut [u8]) -> Result<usize> {
+                if std::mem::take(&mut self.0) {
+                    Err(io::ErrorKind::TimedOut.into())
+                } else {
+                    Ok(0)
+                }
+            }
+        }
+        let input = TimeoutOnce(true)
+            .chain(&b"{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}\n{"[..])
+            .chain(TimeoutOnce(true));
+        let mut reply = Vec::new();
+        let err = session(input, &mut reply, jobs::registry(None).unwrap(), true).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&reply).unwrap(),
+            json!({"jsonrpc":"2.0","id":1,"result":{}})
+        );
+    }
 }

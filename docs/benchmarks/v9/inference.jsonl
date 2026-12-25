@@ -1,0 +1,5 @@
+{"requests":32,"slots":2,"vramRefusals":1,"usage":[192,192],"wallMs":4246.5938750000005,"vramBytes":805522944,"tokensPerSecond":90.42541182490636}
+{"requests":32,"slots":2,"vramRefusals":1,"usage":[192,192],"wallMs":4241.277459,"vramBytes":805522944,"tokensPerSecond":90.53875953933435}
+{"requests":32,"slots":2,"vramRefusals":1,"usage":[192,192],"wallMs":4067.310416,"vramBytes":805522944,"tokensPerSecond":94.41128429475643}
+{"requests":32,"slots":2,"vramRefusals":1,"usage":[192,192],"wallMs":4224.40975,"vramBytes":805522944,"tokensPerSecond":90.90027310916041}
+{"kind":"wait_model","floor":20,"restored":true,"tokens":7}

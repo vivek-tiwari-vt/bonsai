@@ -1,0 +1,16 @@
+{"kind":"window-total","name":"write-8","cpus":"1","guests":1,"window":8,"files":8192,"bytes":8388608,"elapsedMs":205.353792,"MiBps":38.95715741153687}
+{"kind":"window-total","name":"read-8","cpus":"1","guests":1,"window":8,"files":8192,"bytes":8388608,"elapsedMs":109.2763339999999,"MiBps":73.20889809498924}
+{"kind":"window-total","name":"write-8","cpus":"1","guests":4,"window":8,"files":8192,"bytes":8388608,"elapsedMs":73.50983299999984,"MiBps":108.82897802257307}
+{"kind":"window-total","name":"read-8","cpus":"1","guests":4,"window":8,"files":8192,"bytes":8388608,"elapsedMs":42.29337500000008,"MiBps":189.1549208357097}
+{"kind":"window-total","name":"write-8","cpus":"1","guests":1,"window":8,"files":8192,"bytes":8388608,"elapsedMs":217.61570700000016,"MiBps":36.76205229064644}
+{"kind":"window-total","name":"read-8","cpus":"1","guests":1,"window":8,"files":8192,"bytes":8388608,"elapsedMs":113.12825199999997,"MiBps":70.7161991683563}
+{"kind":"window-total","name":"write-8","cpus":"1","guests":4,"window":8,"files":8192,"bytes":8388608,"elapsedMs":147.57937600000014,"MiBps":54.20811645117671}
+{"kind":"window-total","name":"read-8","cpus":"1","guests":4,"window":8,"files":8192,"bytes":8388608,"elapsedMs":48.61008100000004,"MiBps":164.57491605496386}
+{"kind":"window-total","name":"write-8","cpus":"1","guests":1,"window":8,"files":8192,"bytes":8388608,"elapsedMs":208.05245700000012,"MiBps":38.451841018152436}
+{"kind":"window-total","name":"read-8","cpus":"1","guests":1,"window":8,"files":8192,"bytes":8388608,"elapsedMs":131.18766600000026,"MiBps":60.981342560054266}
+{"kind":"window-total","name":"write-8","cpus":"1","guests":4,"window":8,"files":8192,"bytes":8388608,"elapsedMs":83.41970800000001,"MiBps":95.90059941231152}
+{"kind":"window-total","name":"read-8","cpus":"1","guests":4,"window":8,"files":8192,"bytes":8388608,"elapsedMs":46.70999900000015,"MiBps":171.26953909804138}
+{"kind":"window-total","name":"write-8","cpus":"1","guests":1,"window":8,"files":8192,"bytes":8388608,"elapsedMs":217.5928310000005,"MiBps":36.76591716387927}
+{"kind":"window-total","name":"read-8","cpus":"1","guests":1,"window":8,"files":8192,"bytes":8388608,"elapsedMs":108.44596000000001,"MiBps":73.76946084483}
+{"kind":"window-total","name":"write-8","cpus":"1","guests":4,"window":8,"files":8192,"bytes":8388608,"elapsedMs":72.97145799999998,"MiBps":109.63190566920017}
+{"kind":"window-total","name":"read-8","cpus":"1","guests":4,"window":8,"files":8192,"bytes":8388608,"elapsedMs":50.59212500000001,"MiBps":158.1273765432861}

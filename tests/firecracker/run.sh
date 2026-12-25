@@ -73,6 +73,7 @@ if [ "$(uname -m)" = x86_64 ]; then
     check source 'read -r state < /sys/devices/system/cpu/vulnerabilities/retbleed && echo RETBLEED_STATUS="$state"' CPU_STATUS
     grep 'RETBLEED_STATUS=' "$dir/source.log"
     grep -Eq 'RETBLEED_STATUS=(Not affected|Mitigation: )' "$dir/source.log" || exit 1
+    if grep -iq 'RETBLEED_STATUS=.*vulnerable' "$dir/source.log"; then exit 1; fi
 fi
 if [ "${FC_BOOT_PROFILE:-}" = 1 ]; then
     # Only collect timings from this separate diagnostic VM, outside benchmarks.

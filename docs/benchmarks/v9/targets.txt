@@ -1,0 +1,20 @@
+PASS qemu <100ms 100/100
+MISS QEMU shell median <30ms 37.477
+MISS qloaded <100ms 0/100
+PASS installed <100ms 100/100
+MISS fresh <100ms 94/100
+MISS loaded <100ms 99/100
+MISS repeat <100ms 93/100
+MISS utility <100ms 96/100
+PASS root <100ms 100/100
+PASS base <2MiB 1773568
+MISS isolated true median <0.5ms 0.843
+PASS 128 quotas median <5ms, pause 0ms 1.994
+PASS 128 quotas median <5ms, pause 100ms 1.140
+MISS 32 KiB write median >100 MiB/s 40.88
+PASS 120 KiB write median >100 MiB/s 128.93
+MISS 32 KiB read median >100 MiB/s 54.94
+PASS 120 KiB read median >100 MiB/s 176.34
+MISS KVM boots <100ms 0/100
+MISS KVM fresh <100ms 0/100
+MISS KVM pressure <100ms 0/100

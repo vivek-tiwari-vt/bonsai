@@ -1,0 +1,67 @@
+Bonsai v9 verification
+2026-12-25. Apple M2, 8 GiB, 8 CPUs, macOS 27.2.1, Node 26.12.1,
+QEMU 11.2.0 with HVF, Linux 6.12.123. ARM runtime f6f965f.
+Firecracker 1.18.0 hardware-backed nested x86_64 KVM is recorded separately.
+
+Build and functional checks
+PASS  make kernel build/ram-kernel check developer-image
+      ARM static and dependency checks, Rust formatting, 2 MiB size ceiling.
+      Small QEMU argument vector matches the shell launcher in an empty environment.
+PASS  cargo test --workspace --locked -j1 and explicit ignored registry capacity test.
+      32 Linux tests including the two new nonblocking VirtIO adapter tests.
+PASS  cargo clippy --locked -j1 -p agentd -p mcp-sysbus --all-targets
+      Same three collapsible-if warnings as v8 at cow-branch/src/diff.rs:96,
+      cow-branch/src/lib.rs:141 and mcp-sysbus/src/tools.rs:353.
+PASS  make -k -o image -o builder -o developer-image ACCEL=hvf verify verify-http
+      verify-attachments verify-compact verify-codex baselines
+      Images had been built immediately beforehand. The second full verify pass
+      also exercised both fresh kernels. All eleven hashes matched afterwards.
+PASS  Attachment checks, workspace recovery, memory limits, CPU reservations,
+      readiness, promotion, rollback, quotas, restricted egress, audit, revocation,
+      output flood, exit propagation, seccomp, per-job UID and namespace checks.
+PASS  MCP client stored and read a sentinel across 125 seconds idle, then ran true.
+      The port retries idle reads. A partial-frame stall times out per operation.
+PASS  Desktop catalog, browser, editor, isolation and image guard tests.
+      Glycin warned that Bubblewrap was unavailable. User namespaces are disabled.
+      The packaged ELF guard was tested. The Wayland compositor is shared.
+      Use a separate VM per trust domain and trusted desktop content.
+PASS  make verify-cache verify-skills verify-claude verify-oci
+      SkillSpector static fixtures denied hidden and unsafe content.
+      Pinned offline Claude Code 2.1.358 ran as UID 1000. The OCI Alpine artifact
+      was promoted and rolled back. Codex 0.130.0 ran offline help and local RPC.
+PASS  All 72 workload batches, all three 512-job shell batches, no reported drops.
+PASS  Indexed search with 9,001 writes, watch exhaustion and live recovery.
+PASS  150 compression comparisons, all 100 large transfers, and five pipeline
+      comparisons per guest count including content checks and mixed failures.
+PASS  Four local Qwen2.5-Coder 0.5B groups, two slots, offline Ollama 0.20.2 Metal.
+      Temporary loopback daemon stopped. The model cache stayed outside the guest.
+PASS  Direct HVF hardened ad hoc signature verification, invalid image and symlink
+      rejection, clock, 100 checksummed serial transfers and clean EOF shutdown.
+PASS  TCG smoke and two ARM Firecracker functional checks with software emulation.
+      Snapshot isolation, source resume and before/after timeline checks passed.
+PASS  Intel status parser fixtures accepted Not affected, Stuffing and Enhanced IBRS,
+      and rejected missing status, Vulnerable and a mitigation with SMT vulnerable.
+      The additional SMT suffix rejection and the controller's architecture-specific
+      variable scoping cleanup followed the hosted run. ARM controller tests and
+      release compilation were repeated after the compiler warning cleanup.
+
+Performance
+PASS  Installed direct HVF 100/100, installed QEMU 100/100 and fresh roots under
+      load with the signed direct launcher and kernel installed 100/100.
+FAIL  Both normal-load full installs combined 192/200, utility 96/100, alone
+      94/100 and full QEMU installs under load 0/100. See README.md for first
+      sample costs and the separate A/B/B/A caller priority experiment.
+PASS  128 quotas changed per request in 100/100 attempts. Both median targets met.
+FAIL  One spaced request exceeded 5 ms. Installed QEMU median, isolated true
+      median and the 32 KiB transfer targets remain open.
+PASS  Hardware-backed nested x86_64 Firecracker. Three workflows completed 900
+      cold commands and 180 restores with isolation and timeline verification.
+      51822432233 reported a RETBleed warning. The 3deae2a test in 51824214935
+      reported Mitigation: Stuffing. The final status check also rejects a
+      vulnerable SMT suffix. The first and final Ubuntu runners reported
+      RETBleed and speculative store bypass as vulnerable. See runner.txt in
+      each run folder. These test runners are unsuitable for untrusted jobs.
+FAIL  All three workflows reported deadline failures. Zero of 900 cold attempts
+      met the target, including 0/100 under pressure on the final kernel.
+No bare-metal KVM or native ARM64 KVM was available. Hosted hardware is nested.
+All cold timing attempts are retained, including deadline failures.

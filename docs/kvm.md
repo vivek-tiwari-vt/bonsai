@@ -17,6 +17,8 @@ VM_FREEZER=build/host-target/release/vm-freezer tests/firecracker/run.sh
 
 Set `FIRECRACKER`, `VM_FREEZER`, `KERNEL` or `ROOTFS_IMAGE` to override paths. Record host CPU, physical memory, kernel, Firecracker version, snapshot filesystem, guest image hashes and host load alongside the results. Perform version and hash checks after timing if the host is cold. The script checks Linux, architecture and KVM device access. The operator must verify the machine is hardware-backed. Nested emulation does not supply native performance data.
 
+Use the matching Bonsai x86 kernel with this launcher. On Intel, the controller requests `retbleed=stuff` for guests using retpolines. The kernel build requires call-depth tracking. The [Linux mitigation selection code](https://github.com/torvalds/linux/blob/v6.12/arch/x86/kernel/cpu/bugs.c) can fall back when the requested option is unsupported. The x86 verification script checks the running guest's reported RETBleed status and fails on missing or vulnerable reports. Check this before accepting workloads on a new host. A guest report alone cannot establish host or sibling-thread safety.
+
 ## New installations and CPU pressure
 
 To time a new executable, kernel and root file on every cold attempt, enable `FRESH_INSTALL=1` and provide the absolute Firecracker path. Use an executable local filesystem for `/tmp`. The timer includes staging all three files. The original, installed VMM performs subsequent restores. Host page caches and already loaded shared libraries may persist.
@@ -31,6 +33,8 @@ node tests/benchmarks/report.mjs build/pressure.jsonl
 The pressure script requires Linux `taskset`, `getconf` and at least two allowed logical CPUs. It pins the benchmark and child processes to the first allowed CPU and confines 128 busy shell loops to the remaining CPUs for the whole cold and restore series. This tests a host with one CPU set aside for interactive launches. The final `firecracker-pressure` record includes CPU IDs, aggregate worker CPU time and minimum CPU time per loop. The run fails if any worker stops or makes no measurable progress. These are synthetic CPU loads. A passing pressure record verifies the load only. Check every cold and restore row for VM results.
 
 ## GitHub-hosted x86_64 run
+
+Use only synthetic, trusted fixtures here. The [v9 runner log](benchmarks/v9/kvm-51824214935/runner.txt) reported vulnerable CPU states in the hosting layer even with the inner guest's mitigation enabled. Check host and guest separately before deploying on dedicated hardware.
 
 The [manual workflow](../.github/workflows/firecracker.yml) builds the guest and runs Firecracker on a standard Ubuntu x86_64 runner. The test container has no network and runs as the runner user with all Linux capabilities dropped. It receives the KVM device and a read-only checkout. Only the results directory is writable on the host. No cloud credentials, tap devices, emulator fallback or persistent runner changes are required.
 

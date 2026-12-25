@@ -1,0 +1,26 @@
+Selected runner and diagnostic log lines for job 160212263557
+https://github.com/vivek-tiwari-vt/bonsai/actions/runs/51822432233/job/160212263557
+
+2026-12-25T17:32:22.5338887Z Architecture:                            x86_64
+2026-12-25T17:32:22.5346501Z Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+2026-12-25T17:32:22.5366221Z Virtualization:                          VT-x
+2026-12-25T17:32:22.5367051Z Hypervisor vendor:                       Microsoft
+2026-12-25T17:32:22.5375052Z Vulnerability Gather data sampling:      Not affected
+2026-12-25T17:32:22.5376298Z Vulnerability Ghostwrite:                Not affected
+2026-12-25T17:32:22.5377393Z Vulnerability Indirect target selection: Mitigation; Aligned branch/return thunks
+2026-12-25T17:32:22.5378464Z Vulnerability Itlb multihit:             Not affected
+2026-12-25T17:32:22.5379244Z Vulnerability L1tf:                      Not affected
+2026-12-25T17:32:22.5380296Z Vulnerability Mds:                       Not affected
+2026-12-25T17:32:22.5381268Z Vulnerability Meltdown:                  Not affected
+2026-12-25T17:32:22.5382295Z Vulnerability Mmio stale data:           Not affected
+2026-12-25T17:32:22.5383211Z Vulnerability Old microcode:             Not affected
+2026-12-25T17:32:22.5385401Z Vulnerability Reg file data sampling:    Not affected
+2026-12-25T17:32:22.5386712Z Vulnerability Retbleed:                  Vulnerable
+2026-12-25T17:32:22.5388107Z Vulnerability Spec rstack overflow:      Not affected
+2026-12-25T17:32:22.5389300Z Vulnerability Spec store bypass:         Vulnerable
+2026-12-25T17:32:22.5391015Z Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+2026-12-25T17:32:22.5393372Z Vulnerability Spectre v2:                Mitigation; Retpolines; STIBP disabled; RSB filling; PBRSB-eIBRS Not affected; BHI Retpoline
+2026-12-25T17:32:22.5395209Z Vulnerability Srbds:                     Not affected
+2026-12-25T17:32:22.5396713Z Vulnerability Tsa:                       Not affected
+2026-12-25T17:32:22.5398474Z Vulnerability Tsx async abort:           Vulnerable: Clear CPU buffers attempted, no microcode; SMT Host state unknown
+2026-12-25T17:32:22.5400196Z Vulnerability Vmscape:                   Not affected

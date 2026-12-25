@@ -171,11 +171,12 @@ fn start(socket: &str, kernel: &str, root: &str) -> io::Result<()> {
     )?;
     // The x86 microVM uses VirtIO MMIO and one UART. Avoid probing
     // legacy keyboard controllers, additional UARTs and the unused PCI bus.
-    let mut boot_args = String::from(
+    let boot_args = String::from(
         "console=ttyS0 reboot=k panic=1 rootfstype=squashfs init=/sbin/agentd quiet pty.legacy_count=0 bonsai.console=pipe",
     );
     #[cfg(target_arch = "x86_64")]
-    {
+    let boot_args = {
+        let mut boot_args = boot_args;
         boot_args.push_str(" pci=off i8042.nokbd i8042.noaux 8250.nr_uarts=1");
         // Nested Intel KVM can expose a retpoline guest without IBRS. Ask
         // Linux for call-depth tracking there. Preserve AMD's automatic choice.
@@ -186,7 +187,8 @@ fn start(socket: &str, kernel: &str, root: &str) -> io::Result<()> {
         {
             boot_args.push_str(" retbleed=stuff");
         }
-    }
+        boot_args
+    };
     request(
         socket,
         "PUT",

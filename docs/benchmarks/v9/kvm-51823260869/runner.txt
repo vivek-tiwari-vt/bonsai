@@ -1,0 +1,26 @@
+Selected runner and diagnostic log lines for job 160214917191
+https://github.com/vivek-tiwari-vt/bonsai/actions/runs/51823260869/job/160214917191
+
+2026-12-25T17:39:15.4992317Z Architecture:                            x86_64
+2026-12-25T17:39:15.4996553Z Model name:                              Intel(R) Xeon(R) 6975P-C
+2026-12-25T17:39:15.5009192Z Virtualization:                          VT-x
+2026-12-25T17:39:15.5009723Z Hypervisor vendor:                       KVM
+2026-12-25T17:39:15.5013950Z Vulnerability Gather data sampling:      Not affected
+2026-12-25T17:39:15.5014527Z Vulnerability Ghostwrite:                Not affected
+2026-12-25T17:39:15.5015151Z Vulnerability Indirect target selection: Not affected
+2026-12-25T17:39:15.5015707Z Vulnerability Itlb multihit:             Not affected
+2026-12-25T17:39:15.5016255Z Vulnerability L1tf:                      Not affected
+2026-12-25T17:39:15.5016917Z Vulnerability Mds:                       Not affected
+2026-12-25T17:39:15.5017605Z Vulnerability Meltdown:                  Not affected
+2026-12-25T17:39:15.5018146Z Vulnerability Mmio stale data:           Not affected
+2026-12-25T17:39:15.5019335Z Vulnerability Old microcode:             Not affected
+2026-12-25T17:39:15.5020093Z Vulnerability Reg file data sampling:    Not affected
+2026-12-25T17:39:15.5020801Z Vulnerability Retbleed:                  Not affected
+2026-12-25T17:39:15.5021369Z Vulnerability Spec rstack overflow:      Not affected
+2026-12-25T17:39:15.5022064Z Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+2026-12-25T17:39:15.5023265Z Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+2026-12-25T17:39:15.5024373Z Vulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS Not affected; BHI BHI_DIS_S
+2026-12-25T17:39:15.5025218Z Vulnerability Srbds:                     Not affected
+2026-12-25T17:39:15.5025789Z Vulnerability Tsa:                       Not affected
+2026-12-25T17:39:15.5026315Z Vulnerability Tsx async abort:           Not affected
+2026-12-25T17:39:15.5026858Z Vulnerability Vmscape:                   Not affected

@@ -63,6 +63,8 @@ for (let round = 1; round <= runs; round++) {
   const [code] = await exited;
   const trace = diagnostic.match(/vmm_main_ms=([\d.]+) vmm_init_ms=([\d.]+)/);
   if (trace) {
+    const spawned = diagnostic.match(/spawn_ms=([\d.]+)/);
+    if (spawned) row.spawnMs = Number(spawned[1]);
     row.vmmMainMs = Number(trace[1]);
     row.vmmInitMs = Number(trace[2]);
   }

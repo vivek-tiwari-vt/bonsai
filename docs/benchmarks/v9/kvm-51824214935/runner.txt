@@ -1,0 +1,27 @@
+Selected runner and diagnostic log lines for job 160217934499
+https://github.com/vivek-tiwari-vt/bonsai/actions/runs/51824214935/job/160217934499
+
+2026-12-25T17:47:00.6417508Z Architecture:                            x86_64
+2026-12-25T17:47:00.6424134Z Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+2026-12-25T17:47:00.6445172Z Virtualization:                          VT-x
+2026-12-25T17:47:00.6445952Z Hypervisor vendor:                       Microsoft
+2026-12-25T17:47:00.6454142Z Vulnerability Gather data sampling:      Not affected
+2026-12-25T17:47:00.6455191Z Vulnerability Ghostwrite:                Not affected
+2026-12-25T17:47:00.6456455Z Vulnerability Indirect target selection: Mitigation; Aligned branch/return thunks
+2026-12-25T17:47:00.6458202Z Vulnerability Itlb multihit:             Not affected
+2026-12-25T17:47:00.6459539Z Vulnerability L1tf:                      Not affected
+2026-12-25T17:47:00.6460510Z Vulnerability Mds:                       Not affected
+2026-12-25T17:47:00.6461509Z Vulnerability Meltdown:                  Not affected
+2026-12-25T17:47:00.6462590Z Vulnerability Mmio stale data:           Not affected
+2026-12-25T17:47:00.6463701Z Vulnerability Old microcode:             Not affected
+2026-12-25T17:47:00.6464673Z Vulnerability Reg file data sampling:    Not affected
+2026-12-25T17:47:00.6465538Z Vulnerability Retbleed:                  Vulnerable
+2026-12-25T17:47:00.6466399Z Vulnerability Spec rstack overflow:      Not affected
+2026-12-25T17:47:00.6467560Z Vulnerability Spec store bypass:         Vulnerable
+2026-12-25T17:47:00.6469361Z Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+2026-12-25T17:47:00.6471358Z Vulnerability Spectre v2:                Mitigation; Retpolines; STIBP disabled; RSB filling; PBRSB-eIBRS Not affected; BHI Retpoline
+2026-12-25T17:47:00.6473345Z Vulnerability Srbds:                     Not affected
+2026-12-25T17:47:00.6474531Z Vulnerability Tsa:                       Not affected
+2026-12-25T17:47:00.6475554Z Vulnerability Tsx async abort:           Not affected
+2026-12-25T17:47:00.6476480Z Vulnerability Vmscape:                   Not affected
+2026-12-25T17:58:41.8785306Z agentos# RETBLEED_STATUS=Mitigation: Stuffing

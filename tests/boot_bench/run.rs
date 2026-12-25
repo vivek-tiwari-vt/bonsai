@@ -36,6 +36,7 @@ fn host_rss(pid: u32) -> Result<u64> {
 }
 
 fn probe(vm: &mut Child, start: Instant) -> Result<()> {
+    let spawned = start.elapsed();
     let mut input = vm.stdin.take().unwrap();
     let output = vm.stdout.take().unwrap();
     let (send, receive) = mpsc::channel();
@@ -84,7 +85,8 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
         until(b"BONSAI_VMM_INIT")?;
         let setup = start.elapsed();
         eprintln!(
-            "vmm_main_ms={:.3} vmm_init_ms={:.3}",
+            "spawn_ms={:.3} vmm_main_ms={:.3} vmm_init_ms={:.3}",
+            spawned.as_secs_f64() * 1000.0,
             entry.as_secs_f64() * 1000.0,
             setup.as_secs_f64() * 1000.0,
         );
