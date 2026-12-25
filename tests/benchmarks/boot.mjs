@@ -100,9 +100,11 @@ for (let round = 1; round <= runs; round++) {
   }
   row.ok = code === 0 && (row.stagedFiles??0)===expectedFiles &&
     row.endToEndMs >= row.shellMs && row.shellMs < 100 && row.mcpMs < 100;
-  if (!row.ok) {
+  // Preserve the shell result for cross-release comparisons. The standalone
+  // command must also fail if setup and notification cost us the full deadline.
+  if (!row.ok || !(row.endToEndMs < 100)) {
     process.exitCode = 1;
-    console.error("Boot",round,diagnostic.trim());
+    console.error("Boot",round,"endToEndMs",row.endToEndMs,diagnostic.trim());
   }
   console.log(JSON.stringify(row));
 }

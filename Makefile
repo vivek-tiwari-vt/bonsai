@@ -89,7 +89,7 @@ verify-inference: tests/external_mcp/node_modules/.package-lock.json
 	node tests/inference/verify.mjs
 
 verify-kvm-runner:
-	node --test tests/firecracker/benchmark.test.mjs
+	node --test tests/firecracker/benchmark.test.mjs tests/benchmarks/boot.test.mjs
 
 benchmark-firecracker: all
 	$(HOST_CARGO) build --locked --release -p vm-freezer

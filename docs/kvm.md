@@ -51,6 +51,22 @@ node tests/benchmarks/report.mjs build/pressure.jsonl
 
 The pressure script requires Linux `taskset`, `getconf` and at least two allowed logical CPUs. It pins the benchmark and child processes to the first allowed CPU and confines 128 busy shell loops to the remaining CPUs for the whole cold and restore series. This tests a host with one CPU set aside for interactive launches. The final `firecracker-pressure` record includes CPU IDs, aggregate worker CPU time and minimum CPU time per loop. The run fails if any worker stops or makes no measurable progress. These are synthetic CPU loads. A passing pressure record verifies the load only. Check every cold and restore row for VM results.
 
+### Reserving a core for launches
+
+The second disk-backed pressure profile sets `FC_RESERVE_CORE=1` to keep the
+foreground CPU's SMT siblings out of the bulk pool. The benchmark still
+uses one logical CPU. The worker loops share all other allowed cores.
+The script compares Linux [core CPU lists](https://www.kernel.org/doc/Documentation/ABI/stable/sysfs-devices-system-cpu)
+and fails if the topology is unavailable or no worker CPU remains. The
+hosted result is in `core-pressure.jsonl`. Compare `reservedCore`,
+`foreground` and `workers` in the last line with the default pressure record.
+Nested KVM can only expose the topology supplied by the outer hypervisor.
+This choice trades bulk CPU time for foreground latency.
+
+```sh
+FC_RESERVE_CORE=1 FRESH_INSTALL=1 sh tests/firecracker/pressure.sh > build/core-pressure.jsonl
+```
+
 ## RAM root experiment
 
 The hosted x86_64 suite also runs 100 fresh boots under pressure and 20

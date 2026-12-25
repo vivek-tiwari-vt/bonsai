@@ -37,6 +37,11 @@ for (const [key, rows] of byTest) {
   const passed = rows.filter(r => r.ok !== false);
   const summary = {test:key, passed:passed.length, total:rows.length};
   if (passed.length < rows.length) process.exitCode = 1;
+  if (rows[0].kind==="strict" && rows.some(r=>Object.hasOwn(r,"endToEndMs"))) {
+    summary.endToEndPassed = passed.filter(r=>r.ok===true && Number.isFinite(r.endToEndMs) &&
+      r.endToEndMs>=r.shellMs && r.endToEndMs<100).length;
+    if (summary.endToEndPassed!==rows.length) process.exitCode = 1;
+  }
   for (const field of new Set(rows.flatMap(Object.keys))) {
     if (!/(Ms|Bytes|droppedEvents|MiBps)$/.test(field) || field === "intervalMs") continue;
     const samples = rows.map(r => r[field]).filter(Number.isFinite);

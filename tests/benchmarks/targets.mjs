@@ -49,6 +49,7 @@ for (const [name,fresh,loaded] of [
   ...(nativeStage ? [["ordinary",true,true],["ordinary2",true,true]] : []),
   ["loaded",true,true],["repeat",true,true],["utility",true,true],
   ["root","guest",true],["images","images",true],
+  ...(extended ? [["images2","images",true],["images3","images",true]] : []),
 ]) {
   if (name==="images" && !existsSync(join(directory,"images.jsonl")) &&
       !rows("qemu").some(r=>Object.hasOwn(r,"endToEndMs"))) continue;
@@ -186,8 +187,10 @@ if (process.argv[3]) {
       if ((extended && mode==="hardware-kvm") || existsSync(join(process.argv[3],"ram-pressure.jsonl"))) {
         names.push("ram-pressure");
       }
-      if (existsSync(join(process.argv[3],"core-pressure.jsonl"))) names.push("core-pressure");
       const log=readFileSync(join(process.argv[3],"verification.txt"),"utf8");
+      // The independent controller log records each completed pressure series.
+      if ((log.match(/"test":"firecracker-pressure /g)||[]).length>=3 ||
+          existsSync(join(process.argv[3],"core-pressure.jsonl"))) names.push("core-pressure");
       if (nativeStage || /^GUEST_CPU /m.test(log) || existsSync(join(process.argv[3],"container.json"))) {
         checkGuest(log);
         check("KVM guest CPU verification",/^BONSAI_GUEST_CPU_OK$/m.test(log),"x64");

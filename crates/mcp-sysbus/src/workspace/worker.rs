@@ -308,7 +308,7 @@ fn bounded_frames_cannot_mix_transfer_and_search() {
     let (raw, bytes) = receive(&mut b, &mut frame, REQUEST).unwrap();
     assert!(!raw);
     assert_eq!(
-        serde_json::from_slice::<Value>(&bytes).unwrap(),
+        serde_json::from_slice::<Value>(bytes).unwrap(),
         serde_json::json!(["sys.fs.context", value])
     );
     a.write_all(&65537u32.to_le_bytes()).unwrap();
