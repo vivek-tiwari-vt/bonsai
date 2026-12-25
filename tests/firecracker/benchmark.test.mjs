@@ -11,14 +11,18 @@ test("cold and restore samples require console evidence", async () => {
   try {
     script(firecracker, `
       import {createServer} from "node:net";
-      let state;
+      let state, announced = false;
       createServer(socket => socket.on("data", data => {
         state = data.toString();
         if (state === "start") {
           if (process.argv[3].endsWith("cold2.sock")) process.stdout.write("AGENTOS_MCP_READY\\nagent");
           setImmediate(() => process.stdout.write("agentos# "));
         }
-      })).listen(process.argv[3]);
+        if (!announced) process.exit(4);
+      })).listen(process.argv[3], () => setTimeout(() => {
+        announced = true;
+        process.stderr.write("API server started.");
+      }, 30));
       process.stdin.on("data", data => {
         const command = data.toString();
         process.stdout.write(command);

@@ -3,7 +3,7 @@ import {execFile, spawn} from "node:child_process";
 import {EventEmitter, once} from "node:events";
 import {
   accessSync, chmodSync, closeSync, constants, copyFileSync, mkdtempSync, openSync, writeSync,
-  realpathSync, rmSync, statSync, watch,
+  realpathSync, rmSync, statSync,
 } from "node:fs";
 import {promisify} from "node:util";
 import {fileURLToPath} from "node:url";
@@ -12,8 +12,9 @@ const control = promisify(execFile);
 const prompt = "agentos# ";
 const ready = "AGENTOS_MCP_READY";
 
-// The watcher is armed before spawn. No fixed sleep or polling interval is
-// included in either the API-socket discovery or serial console timestamps.
+// The socket file appears at bind(), before listen(). Wait for the server's
+// startup announcement to avoid issuing the first command to a bound-only
+// socket under CPU contention. No sleeps or replays of controller requests.
 async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, capture) {
   const restore = row.kind === "firecracker-restore";
   const name = row.kind + row.round + ".sock";
@@ -24,8 +25,6 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
   const stop = error => timeout.abort(error);
   const options = {signal:timeout.signal};
   const timer = setTimeout(() => stop(Error("VM timed out")), 30000);
-  const watcher = watch(dir, () => events.emit("change"));
-  watcher.on("error", stop);
   // Match the clone test's RDWR serial FIFO on Linux. One private input per
   // restore keeps late bytes from a stopped VM out of the next measurement.
   const fifo = restore && process.platform === "linux" ? socket + ".in" : null;
@@ -73,7 +72,10 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
     }));
     vm.on("error", stop);
     vm.stdin?.on("error", stop);
-    vm.stderr.on("data", data => { diagnostic = (diagnostic + data).slice(-512); });
+    vm.stderr.on("data", data => {
+      diagnostic = (diagnostic + data).slice(-1024);
+      events.emit("change");
+    });
     vm.stdout.on("data", data => {
       output += data;
       if (!restore) {
@@ -83,9 +85,9 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
       if (output.length > 65536) stop(Error("Excessive console output"));
       events.emit("change");
     });
-    await wait(() => statSync(socket, {throwIfNoEntry:false})?.isSocket());
+    await wait(() => diagnostic.includes("API server started") || output.includes("API server started"));
+    if (!statSync(socket).isSocket()) throw Error("Missing Firecracker API socket");
     row.apiMs = elapsed();
-    watcher.close();
     if (restore) {
       await run("restore", state, ram);
       row.loadedMs = elapsed();
@@ -127,7 +129,6 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
     return false;
   } finally {
     clearTimeout(timer);
-    watcher.close();
     vm?.kill("SIGKILL");
     await closed;
     if (input !== undefined) closeSync(input);
