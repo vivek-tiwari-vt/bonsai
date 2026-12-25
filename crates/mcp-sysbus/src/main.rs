@@ -178,7 +178,7 @@ fn connection(output: UnixStream, registry: jobs::Registry) -> Result<()> {
 }
 
 fn bind_ready(path: &Path) -> Result<UnixListener> {
-    // PID 1 treats existence as readiness. bind creates the inode before listen.
+    // Other clients can connect as soon as the socket becomes visible.
     let pending = path.with_extension("pending");
     let listener = UnixListener::bind(&pending)?;
     let published = fs::set_permissions(&pending, fs::Permissions::from_mode(0o600))
@@ -201,6 +201,7 @@ fn serve(path: &Path) -> Result<()> {
     let listener = listener?;
     jobs::start_monitor(&jobs);
     println!("AGENTOS_MCP_READY");
+    fs::write(path.with_extension("ready"), b"")?;
     for accepted in listener.incoming() {
         let socket = accepted?;
         if Arc::strong_count(&jobs) >= 10 {

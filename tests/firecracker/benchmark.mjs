@@ -77,6 +77,13 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
     if (restore) {
       await run("restore", state, ram);
       row.loadedMs = elapsed();
+      // A 204 only acknowledges the API call. Confirm the restored UART and
+      // shell are consuming input before sending the state verification.
+      output = "";
+      vm.stdin.write("\n");
+      await wait(() => output.includes(prompt));
+      row.promptMs = elapsed();
+      output = "";
       vm.stdin.write('test "$claim" = retained && test "$(cat /workspace/probe)" = seed && ' +
         'test "$(agentd run id -u)" = 1000 && echo FC_"RESTORED"\n');
       await wait(() => output.includes("FC_RESTORED"));

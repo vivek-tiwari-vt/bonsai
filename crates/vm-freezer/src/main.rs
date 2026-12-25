@@ -169,13 +169,21 @@ fn start(socket: &str, kernel: &str, root: &str) -> io::Result<()> {
         "/machine-config",
         json!({"vcpu_count":1,"mem_size_mib":128}),
     )?;
+    // The x86 microVM uses VirtIO MMIO and one UART. Avoid probing
+    // legacy keyboard controllers, additional UARTs and the unused PCI bus.
+    let mut boot_args = String::from(
+        "console=ttyS0 reboot=k panic=1 rootfstype=squashfs init=/sbin/agentd quiet pty.legacy_count=0 bonsai.console=pipe",
+    );
+    if cfg!(target_arch = "x86_64") {
+        boot_args.push_str(" pci=off i8042.nokbd i8042.noaux 8250.nr_uarts=1");
+    }
     request(
         socket,
         "PUT",
         "/boot-source",
         json!({
             "kernel_image_path":kernel,
-            "boot_args":"console=ttyS0 reboot=k panic=1 rootfstype=squashfs init=/sbin/agentd quiet pty.legacy_count=0 bonsai.console=pipe"
+            "boot_args":boot_args
         }),
     )?;
     request(

@@ -21,9 +21,20 @@ jobs:
           git fetch --depth=1 --no-tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Build the x86_64 Bonsai guest and host tools
+      - name: Build the isolated test environment
         run: |
           (cat Containerfile; echo 'RUN apk add --no-cache firecracker nodejs elfutils-dev util-linux-misc') | docker build -t bonsai-kvm -
+      - uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        id: images
+        with:
+          path: |
+            build/vmlinux
+            build/rootfs.squashfs
+            build/vm-freezer
+          key: kvm-x64-${{ hashFiles('kernel/*', 'Containerfile', 'Cargo.*', 'crates/**', 'rootfs/**', 'tools/build-*.sh') }}
+      - name: Build the x86_64 Bonsai guest and host tools
+        if: steps.images.outputs.cache-hit != 'true'
+        run: |
           docker run --rm -v "$PWD:/src" bonsai-kvm sh -ec '
             mkdir -p build
             JOBS=3 kernel/build-kernel.sh &
@@ -36,6 +47,14 @@ jobs:
             cp "$CARGO_TARGET_DIR/$target/release/vm-freezer" build/vm-freezer
             wait "$kernel"
           '
+      - uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        if: steps.images.outputs.cache-hit != 'true'
+        with:
+          path: |
+            build/vmlinux
+            build/rootfs.squashfs
+            build/vm-freezer
+          key: ${{ steps.images.outputs.cache-primary-key }}
       - name: Cold boot, restore, isolation and rewind
         run: |
           mkdir results
@@ -54,7 +73,7 @@ jobs:
                 shift
                 "$@" > "$file" || rc=1
                 node tests/benchmarks/report.mjs "$file" || rc=1
-                if grep -q "\"error\"" "$file"; then head -c 1024 "$file"; exit 1; fi
+                if grep -q "\"error\"" "$file"; then rc=1; fi
               }
               run_series boots node tests/firecracker/benchmark.mjs
               export FRESH_INSTALL=1
@@ -62,7 +81,7 @@ jobs:
               run_series pressure sh tests/firecracker/pressure.sh
               firecracker --version
               sha256sum build/vmlinux build/rootfs.squashfs build/vm-freezer "$(command -v firecracker)"
-              tests/firecracker/run.sh
+              FC_BOOT_PROFILE=1 tests/firecracker/run.sh || rc=1
               exit "$rc"
             ' | tee results/verification.txt
       - name: Retain raw timings including misses

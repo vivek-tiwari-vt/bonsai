@@ -22,6 +22,7 @@ test("cold and restore samples require console evidence", async () => {
       process.stdin.on("data", data => {
         const command = data.toString();
         process.stdout.write(command);
+        if (state === "restore" && command === "\\n") process.stdout.write("agentos# ");
         if (command.includes("claim=retained") && state === "start") process.stdout.write("FC_SEEDED\\nagentos# ");
         if (command.includes("claim") && state === "restore" && process.argv[3].endsWith("restore1.sock")) {
           process.stdout.write("FC_RESTORED\\n");
@@ -56,7 +57,7 @@ test("cold and restore samples require console evidence", async () => {
     assert.equal(rows[1].ok,rows[1].shellMs < 100);
     assert.equal(rows[1].memoryBytes,128*1024*1024);
     assert.equal(rows[2].ok,true);
-    assert(rows[2].commandMs >= rows[2].loadedMs);
+    assert(rows[2].commandMs >= rows[2].promptMs && rows[2].promptMs >= rows[2].loadedMs);
     assert.equal(rows[3].ok,false);
     assert.equal(rows[1].stagedMs, undefined);
     const fresh = [];

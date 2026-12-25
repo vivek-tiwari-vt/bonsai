@@ -35,7 +35,8 @@ install -m 444 build/rootfs.squashfs /srv/bonsai/root.squashfs
 vm-freezer /run/bonsai/source.sock start "$(realpath build/kernel)" /srv/bonsai/root.squashfs
 ```
 
-The controller sets one vCPU, 128 MiB RAM, a read-only root and the
+On x86_64 use `build/vmlinux` for the kernel in this example. The
+controller sets one vCPU, 128 MiB RAM, a read-only root and the
 `ttyS0` recovery console. The ARM64 image includes the Open Firmware
 8250 driver for Firecracker's [serial device](https://github.com/firecracker-microvm/firecracker/blob/main/src/vmm/src/arch/aarch64/fdt.rs).
 Use a fresh process with no attached NIC or other devices. The API
@@ -44,7 +45,7 @@ commands. On failure destroy the partially configured process. Protect the
 console like a root shell. Only use these developer tests with trusted
 credentials-free guests on an isolated machine.
 
-`make verify-firecracker` requires a native Linux ARM64 host with
+`make verify-firecracker` requires a native Linux ARM64 or x86_64 host with
 read/write access to `/dev/kvm` and Firecracker in PATH. Override
 `FIRECRACKER` with a binary path as needed. On ARM64 hosts without KVM,
 use `make verify-firecracker-nested`. This builds an isolated Alpine

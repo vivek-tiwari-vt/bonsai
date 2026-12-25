@@ -68,6 +68,15 @@ launch source
 "$ctl" "$dir/source.sock" start "$kernel" "$root"
 expect source 'agentos# '
 check source 'test -S /run/agentos/mcp.sock && test ! -e /sys/class/net/eth0 && claim=in_ram && echo retained > /workspace/probe' SOURCE_READY
+if [ "${FC_BOOT_PROFILE:-}" = 1 ]; then
+    # Only collect timings from this separate diagnostic VM, outside benchmarks.
+    check source 'dmesg' KERNEL_LOG
+    awk '/^\[ *[0-9]+[.][0-9]+\]/ {
+        line=$0; sub(/^\[ */, "", line); t=line+0
+        if (t-previous > 0.005) printf "guest_gap_ms=%.3f %s\n",(t-previous)*1000,substr($0,1,120)
+        previous=t
+    }' "$dir/source.log"
+fi
 
 launch first
 launch second

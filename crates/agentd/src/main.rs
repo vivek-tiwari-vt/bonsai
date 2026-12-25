@@ -223,7 +223,9 @@ fn supervise() -> io::Result<()> {
         }
     }
     let mut bus = bus_command.spawn()?;
-    wait_ready(&mut bus, "/run/agentos/mcp.sock")?;
+    // The socket can be visible before the monitor starts and before the
+    // serial marker. Never let the recovery prompt overtake that marker.
+    wait_ready(&mut bus, "/run/agentos/mcp.ready")?;
     if fs::exists("/dev/bonsai-mcp")? {
         let port = fs::OpenOptions::new()
             .read(true)
