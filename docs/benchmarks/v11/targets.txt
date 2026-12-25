@@ -1,0 +1,49 @@
+PASS qemu <100ms 100/100
+PASS qemu end to end <100ms 100/100
+MISS QEMU shell median <30ms 37.459
+MISS qloaded <100ms 0/100
+MISS qloaded end to end <100ms 0/100
+MISS installed <100ms 99/100
+MISS installed end to end <100ms 98/100
+MISS fresh <100ms 93/100
+MISS fresh end to end <100ms 91/100
+MISS ordinary <100ms 88/100
+MISS ordinary end to end <100ms 86/100
+MISS ordinary2 <100ms 93/100
+MISS ordinary2 end to end <100ms 82/100
+MISS loaded <100ms 94/100
+MISS loaded end to end <100ms 94/100
+MISS repeat <100ms 82/100
+MISS repeat end to end <100ms 74/100
+MISS utility <100ms 98/100
+MISS utility end to end <100ms 98/100
+PASS root <100ms 100/100
+PASS root end to end <100ms 100/100
+PASS images <100ms 100/100
+PASS images end to end <100ms 100/100
+PASS base <2MiB 1789952
+PASS stress batches 72/72
+PASS capacity batches 3/3
+MISS isolated true median <0.5ms 0.696
+PASS scheduler 128 quotas <5ms, pause 0ms 50/50, median 2.068ms, max 4.834ms
+MISS scheduler 128 quotas <5ms, pause 100ms 49/50, median 1.137ms, max 12.755ms
+MISS 32 KiB write median >100 MiB/s 48.40
+PASS 120 KiB write median >100 MiB/s 158.15
+MISS 32 KiB read median >100 MiB/s 56.96
+PASS 120 KiB read median >100 MiB/s 170.66
+MISS direct-isolated true median <0.5ms 0.691
+PASS direct-scheduler 128 quotas <5ms, pause 0ms 50/50, median 2.040ms, max 3.092ms
+MISS direct-scheduler 128 quotas <5ms, pause 100ms 49/50, median 0.997ms, max 7.836ms
+MISS direct-32 KiB write median >100 MiB/s 43.03
+PASS direct-120 KiB write median >100 MiB/s 177.76
+MISS direct-32 KiB read median >100 MiB/s 64.72
+PASS direct-120 KiB read median >100 MiB/s 263.27
+PASS direct-repeat 128 quotas <5ms, pause 0ms 50/50, median 2.175ms, max 3.103ms
+MISS direct-repeat 128 quotas <5ms, pause 100ms 49/50, median 1.009ms, max 84.467ms
+PASS Codex shutdown stress 12 batches
+PASS KVM host CPU mitigations x64 hardware-kvm
+PASS KVM container CPU mitigations x64
+PASS KVM guest CPU verification x64
+MISS KVM boots <100ms 0/100
+MISS KVM fresh <100ms 0/100
+MISS KVM pressure <100ms 0/100

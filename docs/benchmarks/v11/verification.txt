@@ -1,0 +1,66 @@
+Bonsai v11 checks on 2026-12-25
+
+Apple M2, 8 GiB, macOS 27.2.1, Node 26.12.1, QEMU 11.2.0 with HVF.
+Linux 6.12.123, ARM64. Final guest code d15e131, launcher cc149ef.
+No live developer accounts or paid model turns in workload tests.
+
+PASS  Rebuilt fixed HVF launcher and ARM RAM kernel, base, developer, larger
+      recorder and offline Codex images. Reused the workstation kernel and
+      existing desktop image. The final headless image is 1,789,952 bytes.
+FAIL  First pass. The initial verify-boot-ram saw 150.692 ms. Its separate
+      installed recheck reached the shell at 95.707 ms. Initial Codex stress
+      stopped at 69 rows when shutdown failed at 96 jobs. Both failures are
+      discussed in initial/README.md. The checker rejected 69 instead of 72.
+PASS  Corrected build. make developer-image verify-codex, then make check
+      verify verify-http verify-attachments verify-compact verify-cache
+      verify-skills verify-claude verify-oci verify-workstation verify-calibration
+      completed with ACCEL=hvf and already built images. Strict installed
+      QEMU verification took 40.336 ms to shell.
+      Includes static linkage, size, Rust formatting, isolated job controls,
+      seccomp, egress, grants, branch rollback, persistence, audit, MCP,
+      direct SDK, scheduling, memory, transfers, inference and desktop.
+WARN  Glycin reported missing Bubblewrap protection despite the passing
+      image helper guard. The compositor and guest kernel are shared.
+      Use trusted content and separate guests for mutually untrusted work.
+      Wine and Windows x86 compatibility are outside the requested scope.
+PASS  tests/boot_bench/stage.mjs. Both copy paths created distinct byte-
+      identical files preserving file modes and executable signatures.
+      Existing files, source symlinks and destination symlinks were rejected.
+      Darwin returned ENOTSUP for a forced clone to an existing destination.
+      Updated the test to check both errno results plus actual file
+      preservation. A stale install source did not affect an installed boot.
+PASS  72/72 workload batches plus 3/3 at 512 jobs and 12/12 Codex stop
+      batches. No lost events reported. Distinct cgroups, branch isolation
+      and rejection of job 129 or 513 verified at capacity.
+PASS  First corrected-source Linux test suite. 37 Rust tests with explicit
+      ignored full-registry test, Clippy with three collapsible-if warnings
+      in cow-branch and mcp-sysbus, TCG smoke and ARM Firecracker under
+      emulation. 150 initial compression boots and 128 local model requests.
+BLOCKED  Dedicated KVM. Neither macOS nor the local Linux VM exposed
+      /dev/kvm. No registered self-hosted runner. The previously checked
+      external VM lacked KVM and remained suspended. No new paid instance.
+PASS  Five allocations rejected before build due to unsafe CPU reports, see
+      preflight.txt. Reports are consumed as exposed by the guest. They
+      do not independently attest the physical machine or its tenancy.
+PASS  5288fd1 on hosted nested x86 KVM, run 51830261206. Host, container and
+      guest CPU checks, clone isolation and rewind passed. All 60 restores
+      reached a command. All 300 cold guests reached commands.
+FAIL  No cold launch in that first nested KVM run met 100 ms.
+PASS  d15e131 on hosted nested x86 KVM, run 51831842966. Both layers and
+      the x86 guest passed reported CPU checks. Rewind, isolation, 60 restore
+      commands and 300 cold commands passed. Separate 356-call kernel profile.
+FAIL  0/300 cold launches under 100 ms on the final x86 KVM run.
+PASS  1,100 primary launches each on the first and corrected builds.
+      Direct console, invalid input, private clock and EOF checks passed.
+      Every loaded series verified CPU progress for 128 distinct jobs.
+FAIL  Individual timing gates missed. See targets.txt and status.txt.
+      Time series include slow attempts. The strict checker exits 1.
+PASS  Final 37 Linux tests, Clippy with the same style warnings, TCG smoke,
+      ARM emulated Firecracker and 150 compression boots. Four 32-request
+      offline inference runs with two slots, memory refusal and CPU restore.
+PASS  16 comparisons across v10 and v11. 2,048 isolated commands and 2,048
+      verified write/read batches per guest version. No live account access.
+PASS  Report replay and ten negative checks including copy mode, staging,
+      missing or duplicated rounds, invalid entry timing, incorrect image,
+      invalid KVM phases, missing host and vulnerable container CPU state.
+      v10 replay matched its published gate file.

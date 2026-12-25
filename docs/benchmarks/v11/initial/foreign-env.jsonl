@@ -1,0 +1,1 @@
+{"kind":"strict","round":1,"vmm":"fixed-hvf","endToEndMs":30.161875,"shellMs":26.898,"mcpMs":26.022,"setupDoneMs":21.608,"initMs":0.376,"usedBytes":14032896,"hostRssBytes":39829504,"entryMs":3.296875,"entryCpuMs":2.891,"spawnMs":0.285,"vmmMainMs":3.4,"vmmInitMs":5.543,"ok":true}

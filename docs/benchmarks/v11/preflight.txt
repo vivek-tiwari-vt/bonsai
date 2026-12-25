@@ -1,0 +1,14 @@
+https://github.com/vivek-tiwari-vt/bonsai/actions/runs/51831550472
+2026-12-25T18:47:14.0610727Z Error: Unsafe or indeterminate host CPU state for retbleed (Vulnerable)
+
+https://github.com/vivek-tiwari-vt/bonsai/actions/runs/51831607198
+2026-12-25T18:47:40.0742823Z Error: Unsafe or indeterminate host CPU state for spec_rstack_overflow (Vulnerable: Safe RET, no microcode)
+
+https://github.com/vivek-tiwari-vt/bonsai/actions/runs/51831666944
+2026-12-25T18:48:11.9748908Z Error: Unsafe or indeterminate host CPU state for mmio_stale_data (Vulnerable: Clear CPU buffers attempted, no microcode; SMT Host state unknown)
+
+https://github.com/vivek-tiwari-vt/bonsai/actions/runs/51831722766
+2026-12-25T18:48:39.8870762Z Error: Unsafe or indeterminate host CPU state for retbleed (Vulnerable)
+
+https://github.com/vivek-tiwari-vt/bonsai/actions/runs/51831779743
+2026-12-25T18:49:08.8233609Z Error: Unsafe or indeterminate host CPU state for spec_rstack_overflow (Vulnerable: Safe RET, no microcode)

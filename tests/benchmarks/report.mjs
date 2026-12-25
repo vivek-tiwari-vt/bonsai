@@ -9,10 +9,20 @@ for (const path of process.argv.slice(2)) {
       console.log(row.versions.join(", "));
       continue;
     }
+    if (row.kind === "paired") {
+      for (const s of row.samples) {
+        const key = ["paired",row.image,row.direct?"direct":"stdio",s.name].join(" ");
+        if (!byTest.has(key)) byTest.set(key, []);
+        byTest.get(key).push(s.name==="true" ? s :
+          {...s,MiBps:32768*1000/(1024**2*s.elapsedMs)});
+      }
+      continue;
+    }
     const spacing = row.intervalMs && `interval=${row.intervalMs}ms`;
     const installation = row.freshInstall && (row.freshInstall === "guest" ? "fresh-root" :
       row.freshInstall === "images" ? "fresh-kernel-and-root" : "fresh-vmm-and-root");
-    const key = [row.kind, row.vmm, row.name || row.count, row.ram, row.cpus, spacing, installation].filter(Boolean).join(" ");
+    const key = [row.kind, row.vmm, row.name || row.count, row.ram, row.cpus, spacing, installation,
+      row.vmmCopy && "ordinary-copy"].filter(Boolean).join(" ");
     if (!byTest.has(key)) byTest.set(key, []);
     byTest.get(key).push(row);
   }

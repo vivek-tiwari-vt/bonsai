@@ -134,18 +134,21 @@ if (["warm","scheduler","repeat","reuse","transfer"].some(n=>existsSync(join(dir
   schedule("direct-repeat");
 }
 if (nativeStage) {
-  const paired=rows("paired");
-  assert.equal(paired.length,4);
-  const [a,b]=paired.map(r=>r.image);
+  const [a,b]=rows("paired").map(r=>r.image);
   assert.notEqual(a,b);
   assert.match(a,/^[a-f0-9]{64}$/);
   assert.match(b,/^[a-f0-9]{64}$/);
-  for (const [i,r] of paired.entries()) {
-    assert(r.kind==="paired" && r.trial===i+1 && r.direct===true && r.image===[a,b,b,a][i]);
-    assert.equal(r.samples.length,768);
-    for (const name of ["true","write","read"]) {
-      const series=rounds(r.samples.filter(s=>s.name===name),256);
-      assert(series.every(s=>positive(s.elapsedMs)),"invalid paired timing");
+  for (const name of ["paired","reverse","paired2","reverse2"]) {
+    const paired=rows(name);
+    assert.equal(paired.length,4);
+    const order=name.startsWith("reverse") ? [b,a,a,b] : [a,b,b,a];
+    for (const [i,r] of paired.entries()) {
+      assert(r.kind==="paired" && r.trial===i+1 && r.direct===true && r.image===order[i]);
+      assert.equal(r.samples.length,768);
+      for (const action of ["true","write","read"]) {
+        const series=rounds(r.samples.filter(s=>s.name===action),256);
+        assert(series.every(s=>positive(s.elapsedMs)),"invalid paired timing");
+      }
     }
   }
   const stops=rows("stop");
@@ -162,14 +165,25 @@ if (process.argv[3]) {
     assert(["x64","arm64"].includes(arch) && ["hardware-kvm","no-virtualization-detected"].includes(mode));
     requireMitigations(arch,states,mode==="no-virtualization-detected");
     console.log("PASS KVM host CPU mitigations",arch,mode);
+    if (nativeStage) {
+      if (mode==="hardware-kvm") {
+        const container=JSON.parse(readFileSync(join(process.argv[3],"container.json"),"utf8"));
+        assert(container.arch===arch && container.mode===mode,"KVM container mismatch");
+        requireMitigations(arch,container.states,false,"container");
+        console.log("PASS KVM container CPU mitigations",arch);
+      }
+      const log=readFileSync(join(process.argv[3],"verification.txt"),"utf8");
+      assert(/^BONSAI_TIMELINE_OK$/m.test(log) && /^BONSAI_FIRECRACKER_OK$/m.test(log),"missing isolation checks");
+    }
     if (arch==="x64") {
       const log=readFileSync(join(process.argv[3],"verification.txt"),"utf8");
-      if (/^GUEST_CPU /m.test(log) || existsSync(join(process.argv[3],"container.json"))) {
+      if (nativeStage || /^GUEST_CPU /m.test(log) || existsSync(join(process.argv[3],"container.json"))) {
         checkGuest(log);
         check("KVM guest CPU verification",/^BONSAI_GUEST_CPU_OK$/m.test(log),"x64");
       } else console.log("UNVERIFIED full KVM guest CPU report");
     }
   } else {
+    assert(!nativeStage,"Missing KVM host evidence");
     console.log("UNVERIFIED KVM host CPU mitigations (no host.json)");
   }
   for (const name of ["boots","fresh","pressure"]) {
@@ -179,7 +193,12 @@ if (process.argv[3]) {
       assert(load.kind==="firecracker-pressure" && load.ok===true && load.count===128 && positive(load.minCpuMs));
     }
     assert.equal(series.length,120);
-    boots("KVM "+name,series.filter(r=>r.kind==="firecracker-cold"),name==="boots"?undefined:true);
+    const cold=series.filter(r=>r.kind==="firecracker-cold");
+    if (nativeStage) assert(cold.every(r=>positive(r.diskMs) &&
+      (name==="boots" ? r.stagedMs===undefined : r.stagedMs>=r.diskMs && r.apiMs>=r.stagedMs) &&
+      r.apiMs>=r.diskMs && r.startAckMs>=r.apiMs && r.initMarkerMs>=r.startAckMs &&
+      r.mcpMs>=r.initMarkerMs && r.commandMs>=r.shellMs),"invalid KVM timing");
+    boots("KVM "+name,cold,name==="boots"?undefined:true);
     assert(rounds(series.filter(r=>r.kind==="firecracker-restore"),20).every(r=>r.ok===true && positive(r.commandMs)));
   }
 }

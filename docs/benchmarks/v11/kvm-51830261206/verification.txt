@@ -1,0 +1,69 @@
+2.57 2.63 1.40 1/309 15
+Filesystem     Type    1K-blocks     Used Available Use% Mounted on
+overlay        overlay 151263856 60373284  90874188  40% /
+{"test":"firecracker-cold","passed":0,"total":100,"diskMs":[0.888,0.962,1.096],"apiMs":[2.788,2.991,4.161],"startAckMs":[12.268,14.058,16.548],"initMarkerMs":[109.824,112.291,128.078],"mcpMs":[120.705,123.391,141.414],"shellMs":[124.393,127.249,144.454],"commandMs":[132.054,135.269,152.439],"snapshotMs":[123.376,123.376,123.376],"memoryBytes":[134217728,134217728,134217728]}
+{"test":"firecracker-restore","passed":20,"total":20,"apiMs":[3.678,4.017,4.651],"loadedMs":[8.404,9.694,10.711],"promptMs":[20.032,21.374,21.772],"commandMs":[51.903,53.467,54.676]}
+{"test":"firecracker-cold fresh-vmm-and-root","passed":0,"total":100,"diskMs":[0.889,0.985,1.044],"stagedMs":[8.537,8.874,9.18],"apiMs":[10.468,11.048,11.287],"startAckMs":[20.265,22.651,23.289],"initMarkerMs":[117.74,120.038,121.468],"mcpMs":[128.737,131.604,132.548],"shellMs":[132.527,135.681,136.732],"commandMs":[140.113,143.679,144.173],"snapshotMs":[98.466,98.466,98.466],"memoryBytes":[134217728,134217728,134217728]}
+{"test":"firecracker-restore","passed":20,"total":20,"apiMs":[3.767,4.052,4.692],"loadedMs":[8.266,10.475,10.75],"promptMs":[20.205,21.886,22.436],"commandMs":[51.783,54.003,55.753]}
+{"test":"firecracker-cold fresh-vmm-and-root","passed":0,"total":100,"diskMs":[1.016,1.152,1.654],"stagedMs":[10.316,11.023,17.326],"apiMs":[12.519,13.42,19.878],"startAckMs":[25.821,27.828,33.724],"initMarkerMs":[145.29,150.098,173.831],"mcpMs":[159.113,163.768,188.232],"shellMs":[163.549,168.174,192.697],"commandMs":[172.371,176.993,201.254],"snapshotMs":[156.171,156.171,156.171],"memoryBytes":[134217728,134217728,134217728]}
+{"test":"firecracker-restore","passed":20,"total":20,"apiMs":[4.56,5.653,7.786],"loadedMs":[10.565,17.265,25.077],"promptMs":[24.6,30.385,38.061],"commandMs":[60.932,66.128,73.99]}
+{"test":"firecracker-pressure 128 4","passed":1,"total":1,"minCpuMs":[360,360,360],"totalCpuMs":[62230,62230,62230]}
+Firecracker v1.18.0
+
+2026-12-25T18:45:04.089230390 [anonymous-instance:main] Firecracker exiting successfully. exit_code=0
+fa7ec6f7221d17e9d309989535dad79deb34dda607a87dbec3b561e773f2a9d6  build/vmlinux
+a47b3b1600e2df6824b2e676642cb8e80a8becc82b9297cb9666aff3ee3eba81  build/rootfs.squashfs
+97d17c7560db982006e130a8da8de313706a489160bf28530de0ae6c29c3f4ae  /src/build/vm-freezer
+4f75e700a1c3ccfd431e0a0a1c148a642658e2546a79a2ef29c3254f36c4388a  /usr/bin/firecracker
+Firecracker v1.18.0
+
+2026-12-25T18:45:04.108030603 [anonymous-instance:main] Firecracker exiting successfully. exit_code=0
+source agentos#
+source FC_SOURCE_READY
+source FC_CPU_STATUS
+RETBLEED_STATUS=Not affected
+source FC_ALL_CPU
+GUEST_CPU gather_data_sampling Not affected
+GUEST_CPU indirect_target_selection Not affected
+GUEST_CPU itlb_multihit Not affected
+GUEST_CPU l1tf Not affected
+GUEST_CPU mds Not affected
+GUEST_CPU meltdown Not affected
+GUEST_CPU mmio_stale_data Not affected
+GUEST_CPU reg_file_data_sampling Not affected
+GUEST_CPU retbleed Not affected
+GUEST_CPU spec_rstack_overflow Not affected
+GUEST_CPU spec_store_bypass Mitigation: Speculative Store Bypass disabled via prctl
+GUEST_CPU spectre_v1 Mitigation: usercopy/swapgs barriers and __user pointer sanitization
+GUEST_CPU spectre_v2 Mitigation: Enhanced / Automatic IBRS; IBPB: conditional; PBRSB-eIBRS: Not affected; BHI: BHI_DIS_S
+GUEST_CPU srbds Not affected
+GUEST_CPU tsa Not affected
+GUEST_CPU tsx_async_abort Not affected
+GUEST_CPU vmscape Not affected
+source FC_KERNEL_LOG
+guest_gap_ms=28.025 [    0.028025] PCI: Fatal: No config space access function found
+guest_gap_ms=5.894 [    0.007533] On node 0, zone DMA32: 97 pages in unavailable ranges
+guest_gap_ms=5.992 [    0.017875] NR_IRQS: 4352, nr_irqs: 32, preallocated irqs: 0
+guest_gap_ms=6.082 [    0.027853] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+guest_gap_ms=5.151 [    0.057012] Freeing unused kernel image (rodata/data gap) memory: 1692K
+{"paused":"/tmp/bonsai-fc.5OXdp1Hx/source.sock","running":["/tmp/bonsai-fc.5OXdp1Hx/first.sock","/tmp/bonsai-fc.5OXdp1Hx/second.sock"]}
+first FC_CLONE_READY
+second FC_CLONE_READY
+source FC_SOURCE_UNCHANGED
+first FC_CLONE_ISOLATED
+second FC_CLONE_ISOLATED
+restored FC_RESTORED_ORIGINAL
+live agentos#
+live FC_WORKER_BLOCKED
+live FC_CAPTURE_before
+{"checkpoint":"before","paused":"/tmp/bonsai-fc.5OXdp1Hx/live.sock"}
+live FC_CAPTURE_after
+{"checkpoint":"after","paused":"/tmp/bonsai-fc.5OXdp1Hx/live.sock"}
+live FC_SOURCE_ADVANCED
+{"checkpoint":"after","running":"/tmp/bonsai-fc.5OXdp1Hx/after.sock"}
+after FC_REWOUND_after
+{"checkpoint":"before","running":"/tmp/bonsai-fc.5OXdp1Hx/before.sock"}
+before FC_REWOUND_before
+BONSAI_TIMELINE_OK
+BONSAI_FIRECRACKER_OK
+BONSAI_GUEST_CPU_OK
