@@ -2,9 +2,9 @@
 
 Bonsai runs agent commands in disposable Linux workspaces. A static Rust init boots a read-only SquashFS image. Commands run as UID 1000 in separate cgroups and private mount, PID, IPC and network namespaces. An operator can checkpoint a workspace, compare competing edits and promote one branch. A detachable Wayland desktop exposes a command bar and window controls through MCP.
 
-**Experimental software. Use a disposable VM with trusted operators.** Both the serial console and the MCP bridge grant operator control. The guest NIC is disconnected. No host directory is mounted in the guest. Workspaces and checkpoints vanish at power-off. Use a separate VM for each trust domain. The developer tools, model data, desktop and test harness are optional.
+**Experimental software. Use a disposable VM with trusted operators.** Both the serial console and the MCP bridge grant operator control. The guest NIC is disconnected. No host directory is mounted in the guest. Workspaces and checkpoints vanish at power-off unless you attach a private workspace disk. Use a separate VM for each trust domain. The developer tools, model data, desktop and test harness are optional.
 
-[Benchmarks and methodology](docs/benchmarks/README.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md)
+[Benchmarks and methodology](docs/benchmarks/v2/README.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
 
 ## Boot
 
@@ -40,6 +40,12 @@ test ! -e /workspace/greeting && echo restored
 - Publication uses atomic symlink replacement. Existing working directories and open descriptors keep their old view. Run control commands from `/` and reopen `/workspace` after switching. Finish agent sessions before changing branch metadata.
 - Diffs cover regular file contents and symlink targets with UTF-8 names. They omit metadata-only edits and empty directories. Large files and long checkpoint chains are limited by guest memory and OverlayFS mount options.
 
+## Keep a workspace across boots
+
+After building, run `tools/workspace-create.sh "$PWD/build/project.img" 512` once and pass `WORKSPACE_IMAGE="$PWD/build/project.img"` to `make ACCEL=hvf shell` or the MCP bridge on each launch. Use a private location outside the build tree for long-lived work. Finish jobs and run `agentctl sync` or `sys.state.sync` before disconnecting. Reopen with `agentctl branch list` or `sys.state.list`. The [recovery guide](tests/persistence/README.md) explains storage limits and failure handling.
+
+For RAM snapshots and parallel clones, use [Firecracker on ARM64 Linux with KVM](crates/vm-freezer/README.md). Use a read-only root disk and a volatile workspace. Cloning a writable disk into multiple live guests risks corruption.
+
 ## Resource limits
 
 The default session limits are 64 MiB RAM, 64 processes and 50 ms CPU time per 100 ms period. Set positive integers on the supervisor command to change them.
@@ -64,7 +70,19 @@ For a trusted MCP host, set the stdio command to `node` with the absolute path o
 
 Start with `sys.state.checkpoint` and `sys.state.branch`. Use `sys.proc.spawn` with an absolute guest program path, a branch ID and an idle timeout. Idle jobs freeze after 500 ms by default. `sys.proc.inspect` reads resource usage and trailing logs. `sys.proc.wake` resumes the job and renews its lease. Complete or stop active sessions before publishing branch state. The default bus permits eight live jobs. Set `MAX_JOBS` between 1 and 128 at VM launch. Reserve enough guest RAM for the aggregate workload. A shared supervisor and per-session limits do not prevent global resource exhaustion.
 
-The [integrated check](tests/external_mcp/workstation.mjs) submits a known coding task through the desktop, tests five branches, checks a simulated egress violation and destructive edits in branch three, then discards it. The winning receipt is rendered as a semantic UI node. A deterministic client handles this task. Connect your own trusted planner for general prompts.
+For managed jobs, inspect `sys.proc.memory` before scheduling. By default each job reserves 8 MiB with a 64 MiB cap. An explicit `memory_limit_bytes` reserves the full cap unless you set a smaller `memory_request_bytes`. Frozen jobs retain reservations. Admission accounts for available RAM, remaining reservations and system headroom. A smaller request allows overcommit.
+
+The [integrated check](tests/external_mcp/workstation.mjs) submits a known coding task through the desktop, tests five branches, checks a simulated egress violation and destructive edits in branch three, then discards it. The winning receipt is rendered as a semantic UI node. A deterministic client handles this task. Connect your own trusted planner for general prompts. Try `sys.ui.get_tree` with `{"compact":true}` for a smaller result or `{"widgets":true}` to inspect a supported focused field. See the [paired token measurement](tests/desktop/calibration.md).
+
+## Check a proposed change locally
+
+From the repository root, after `make verify-external-mcp`, run a command on copies of selected files. For example, the following verifies a README edit in a fresh branch and leaves your checkout unchanged.
+
+```sh
+node tools/check.mjs README.md -- /bin/sh -ec 'echo verified >> README.md && tail -1 README.md'
+```
+
+The command returns the guest exit status and a JSON receipt with input hashes, output tails, bounded change previews and a dropped-event count. The command timeout is 30 seconds (exit 124). Select up to 32 regular UTF-8 files of at most 32 KiB each from a trusted, stable checkout. Use simple relative paths without symlinks or dotfiles. Review the receipt locally as it may contain source text.
 
 ## Choose a runtime
 
@@ -84,6 +102,7 @@ Launch a desktop session with the exported image settings and `make ACCEL=hvf sh
 - The guest loads Aya programs before starting MCP. IPv4 and IPv6 connect and UDP send hooks deny direct egress for session UID 1000. The supervisor also creates a private network namespace for each turn.
 - The [host broker](crates/secret-proxy/README.md) accepts an opaque handle for one exact HTTPS GET destination. Access requires an explicit grant. Secrets enter the host broker through stdin. There is no transparent proxy for arbitrary clients. The approved upstream must be trusted with the credential and its entire response.
 - The recorder captures selected exec, fork, open, unlink and connect events by cgroup in a root-only JSONL log. Two rotating files are limited to roughly 2 MiB each. Records describe attempted operations. Check `guest_dropped_events` in `sys.flight.logs` for ring buffer loss. Paths can be truncated. This is diagnostic evidence with no guarantee of complete DNS or file coverage, remote durability or protection against a compromised guest kernel.
+- To retain events after shutdown, set `AUDIT_LOG` to a fresh absolute host file path on the MCP bridge. It syncs incoming chunks to a private file and reports `audit_sha256` on stderr at stream end. Store that digest separately on a trusted host. Invalid input or exceeding 64 MiB stops the VM. A digest verifies the bytes received and cannot establish completeness.
 - `agentd run --desktop` starts a private app session. Only opt into `--wayland` for trusted GUI programs. Sharing a display grants additional access. Never expose the operator's MCP channel to those programs.
 
 ## Verify
@@ -95,6 +114,7 @@ Run the commands below with the selected host accelerator exported. `make verify
 | `make check` | Formatting, image and init size, static ELF inspection |
 | `make verify-boot-ram BOOT_RUNS=5` | Host launch through MCP and prompt, 100 ms shell gate, <15 ms init, ≤30 MB headless guest usage, host RSS |
 | `make verify-boot-series BOOT_RUNS=100` | One fresh VM per attempt, strict time and memory checks, all samples in `build/boots.jsonl`. Any miss fails the series |
+| `BOOT_INTERVAL_MS=3000 BOOT_RUNS=10 node tests/benchmarks/boot.mjs` | Same checks with a three-second pause between guests. Run after building `build/bench` |
 | `make verify-prepared-boots BOOT_RUNS=100` | Same checks after a one-time `make prepare-host` that records QEMU, acceleration and image hashes. Saves separate `build/host-profile.json` and `build/boots-prepared.jsonl` |
 | `make verify-branch-rollback` | 500-file destructive recovery and SHA-256 comparison under 20 ms, ten writers, byte diff and promotion |
 | `make verify-zero-trust` | Host unit tests, local TLS fixture, 12 denials, allowed request, kernel events, output canary check |
@@ -105,6 +125,10 @@ Run the commands below with the selected host accelerator exported. `make verify
 | `make verify-oci` | Run a pinned Alpine ARM64 OCI layer in a branch, verify UID, capabilities and rollback. Uses the cached Podman image |
 | `make verify-claude` | Offline ARM64 Claude Code CLI check with the developer image |
 | `make verify-integrated` | Desktop request through branch promotion, including one simulated credential attack |
+| `make verify-persistence verify-scheduling verify-audit verify-review` | Abrupt restarts, memory admission, durable log and isolated file checks |
+| `make verify-http` | Node HTTP client through a granted Unix socket and policy denials |
+| `make verify-compact verify-calibration` | Compact MCP response and a paired desktop token estimate |
+| `make verify-firecracker-nested` | Firecracker branch and restore in emulated ARM64 KVM. Use `make verify-firecracker` on native ARM64 Linux KVM |
 | `make verify-codex stress-codex` | ARM64 standalone Codex CLI and offline app-server concurrency using the high-capacity image |
 | `make benchmark stress` | Same-kernel image comparisons, cold and warm command latency and multi-worker load |
 

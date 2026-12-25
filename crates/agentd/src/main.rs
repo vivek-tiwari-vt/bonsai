@@ -4,6 +4,7 @@ mod session;
 use std::ffi::CStr;
 use std::io::{self, Error};
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::FileExt;
 use std::os::unix::net::UnixDatagram;
 use std::os::unix::process::CommandExt;
 use std::process::{self, Command};
@@ -65,19 +66,50 @@ fn setup() -> io::Result<()> {
         libc::MS_NOSUID | libc::MS_NODEV,
         c"mode=1777",
     )?;
-    // The optional desktop disk changes the order of VirtIO block devices.
-    for (name, device) in [("vdb", c"/dev/vdb"), ("vdc", c"/dev/vdc")] {
+    // Optional disks change the order of VirtIO block devices.
+    let required = fs::read_to_string("/proc/cmdline")?
+        .split_ascii_whitespace()
+        .any(|arg| arg == "bonsai.workspace=required");
+    let mut persistent = false;
+    for (name, device) in [
+        ("vdb", c"/dev/vdb"),
+        ("vdc", c"/dev/vdc"),
+        ("vdd", c"/dev/vdd"),
+    ] {
         let path = format!("/sys/block/{name}/serial");
-        if fs::exists(&path)? && fs::read_to_string(path)?.trim() == "bonsai-models" {
-            mount_source(
+        if !fs::exists(&path)? {
+            continue;
+        }
+        match fs::read_to_string(path)?.trim() {
+            "bonsai-models" => mount_source(
                 device,
                 c"/models",
                 c"squashfs",
                 restricted | libc::MS_RDONLY,
                 c"",
-            )?;
-            break;
+            )?,
+            "bonsai-workspace" if required && !persistent => {
+                // Check the ext4 label before mounting can replay the journal.
+                let mut label = [0; 16];
+                fs::File::open(format!("/dev/{name}"))?.read_exact_at(&mut label, 1024 + 120)?;
+                if &label != b"BONSAI_WORKSPACE" {
+                    return Err(Error::other("unexpected workspace volume label"));
+                }
+                fs::create_dir_all("/run/agentos/layers")?;
+                mount_source(
+                    device,
+                    c"/run/agentos/layers",
+                    c"ext4",
+                    libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOATIME,
+                    c"errors=remount-ro",
+                )?;
+                persistent = true;
+            }
+            _ => {}
         }
+    }
+    if required && !persistent {
+        return Err(Error::other("required workspace disk missing"));
     }
     // VirtIO controller numbers vary with the attached disks and NICs.
     if let Ok(ports) = fs::read_dir("/sys/class/virtio-ports") {
@@ -86,13 +118,14 @@ fn setup() -> io::Result<()> {
             let name = fs::read_to_string(port.path().join("name"))?;
             let link = match name.trim() {
                 "bonsai.mcp" => "/dev/bonsai-mcp",
+                "bonsai.audit" => "/dev/bonsai-audit",
                 "bonsai.egress" => egress::PORT,
                 _ => continue,
             };
             std::os::unix::fs::symlink(port.file_name(), link)?;
         }
     }
-    cow_branch::init()?;
+    cow_branch::init(persistent)?;
     // Bring up both links without loading and executing BusyBox twice on cold boot.
     let control = UnixDatagram::unbound()?;
     for name in ["lo", "eth0"] {
@@ -104,7 +137,11 @@ fn setup() -> io::Result<()> {
         // SAFETY: the successful GET initializes the flags field used by SET.
         unsafe {
             if libc::ioctl(control.as_raw_fd(), libc::SIOCGIFFLAGS as _, &mut req) < 0 {
-                return Err(Error::last_os_error());
+                let error = Error::last_os_error();
+                if name == "eth0" && error.raw_os_error() == Some(libc::ENODEV) {
+                    continue; // Firecracker can boot without a NIC.
+                }
+                return Err(error);
             }
             req.ifr_ifru.ifru_flags |= libc::IFF_UP as libc::c_short;
             if libc::ioctl(control.as_raw_fd(), libc::SIOCSIFFLAGS as _, &req) < 0 {

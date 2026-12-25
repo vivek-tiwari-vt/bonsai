@@ -23,6 +23,18 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
     let s = json!({"type":"string"});
     let i = json!({"type":"integer","minimum":1});
     add(
+        "sys.state.list",
+        "List active view, writable branches, snapshots and persistence mode",
+        json!({}),
+        &[],
+    );
+    add(
+        "sys.state.sync",
+        "Flush workspace changes to an attached persistent volume",
+        json!({}),
+        &[],
+    );
+    add(
         "sys.state.checkpoint",
         "Seal workspace and return snapshot ID",
         json!({"label":s}),
@@ -61,13 +73,15 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
             tool,
             desc,
             json!({"program":s,"args":{"type":"array","items":s},"branch":s,"idle_ms":i,
+                   "memory_request_bytes":{"type":"integer","minimum":1048576,"description":"Expected usage. Default 8 MiB or the explicit memory limit."},
+                   "memory_limit_bytes":{"type":"integer","minimum":1048576,"description":"Cgroup RAM limit. Default 64 MiB, bounded by the guest budget."},
                    "egress":{"type":"boolean","default":false,"description":"Grant access to the host credential broker for this session"}}),
             &["program"],
         );
     }
     add(
         "sys.proc.memory",
-        "Read guest memory use in bytes",
+        "Read guest RAM, reservations and admission capacity in bytes",
         json!({}),
         &[],
     );
@@ -147,7 +161,8 @@ pub(crate) fn schemas(desktop: bool) -> Vec<Value> {
         add(
             "sys.ui.get_tree",
             "Read current desktop tree",
-            json!({}),
+            json!({"widgets":{"type":"boolean","default":false,"description":"Include the focused application text field via AT-SPI"},
+                "compact":{"type":"boolean","default":false,"description":"Maps keyed by node_id. b buttons and w windows map to labels (click). i inputs and l labels map to values (set_text). search also supports submit. s selected IDs. t [task ID, task text] omits text when equal to i.search."}}),
             &[],
         );
         add(
@@ -188,6 +203,14 @@ fn command(cmd: &mut Command) -> Result<String> {
 fn state(name: &str, args: &Value) -> Result<Value> {
     let mut cmd = Command::new("/bin/agentctl");
     match name {
+        "sys.state.list" => {
+            let output = command(cmd.args(["branch", "list"]))?;
+            serde_json::from_str(&output).map_err(Error::other)
+        }
+        "sys.state.sync" => {
+            command(cmd.arg("sync"))?;
+            Ok(json!({"synced":true}))
+        }
         "sys.state.checkpoint" => {
             let output = command(cmd.args(["checkpoint", "create", required(args, "label")?]))?;
             Ok(json!({"snapshot":output.trim()}))
@@ -243,6 +266,61 @@ fn flight(args: &Value) -> Result<Value> {
     Ok(json!({"events":events,"guest_dropped_events":dropped}))
 }
 
+// Preserve actionable IDs without repeating property names and action lists.
+fn compact(tree: &Value) -> Result<Value> {
+    let mut view = json!({});
+    let mut selected = Vec::new();
+    let invalid = || Error::other("invalid desktop tree");
+    for node in tree["nodes"].as_array().ok_or_else(invalid)? {
+        let id = node["node_id"].as_str().ok_or_else(invalid)?;
+        let (group, field) = match node["role"].as_str() {
+            Some("Button") => ("b", "label"),
+            Some("Window") => ("w", "label"),
+            Some("TextInput") => ("i", "value"),
+            Some("Label") => ("l", "value"),
+            _ => return Err(invalid()),
+        };
+        let value = node[field].as_str().unwrap_or_default();
+        view[group][id] = if group == "b" && value.eq_ignore_ascii_case(id) {
+            json!("")
+        } else {
+            json!(value)
+        };
+        if node["selected"] == true {
+            selected.push(id);
+        }
+    }
+    if !selected.is_empty() {
+        view["s"] = json!(selected);
+    }
+    let request = &tree["task_request"];
+    if !request.is_null() {
+        view["t"] = if request["task"] == view["i"]["search"] {
+            json!([request["id"]])
+        } else {
+            json!([request["id"], request["task"]])
+        };
+    }
+    Ok(view)
+}
+
+#[test]
+fn compact_keeps_task_after_input_changes() {
+    let mut tree = json!({
+        "nodes":[{"node_id":"search","role":"TextInput","value":"task"},
+                 {"node_id":"tiles","role":"Button","label":"Tiles","selected":true},
+                 {"node_id":"atspi-1","role":"TextInput","value":"text"}],
+        "task_request":{"id":"abc","task":"task"}
+    });
+    assert_eq!(
+        compact(&tree).unwrap(),
+        json!({"i":{"search":"task","atspi-1":"text"},
+        "b":{"tiles":""},"s":["tiles"],"t":["abc"]})
+    );
+    tree["nodes"][0]["value"] = json!("");
+    assert_eq!(compact(&tree).unwrap()["t"], json!(["abc", "task"]));
+}
+
 fn ui(name: &str, args: &Value) -> Result<Value> {
     let mut socket = UnixStream::connect(UI)?;
     let timeout = Some(Duration::from_secs(2));
@@ -253,35 +331,10 @@ fn ui(name: &str, args: &Value) -> Result<Value> {
     if let Some(error) = value["error"].as_str() {
         return Err(Error::other(error.to_string()));
     }
+    if name == "sys.ui.get_tree" && args["compact"] == true {
+        return compact(&value);
+    }
     Ok(value)
-}
-
-fn memory(meminfo: &str) -> Result<Value> {
-    let bytes = |key: &str| {
-        meminfo
-            .lines()
-            .find_map(|line| line.strip_prefix(key))
-            .and_then(|value| value.trim().strip_suffix(" kB"))
-            .and_then(|v| v.parse::<u64>().ok())
-            .and_then(|v| v.checked_mul(1024))
-            .ok_or_else(|| Error::other("invalid guest memory metrics"))
-    };
-    let total = bytes("MemTotal:")?;
-    let available = bytes("MemAvailable:")?;
-    let used = total
-        .checked_sub(available)
-        .ok_or_else(|| Error::other("inconsistent guest memory metrics"))?;
-    Ok(json!({"used_bytes":used,"total_bytes":total,"available_bytes":available}))
-}
-
-#[test]
-fn measures_guest_memory_in_bytes() {
-    assert_eq!(
-        memory("MemTotal:  1024 kB\nMemFree: 4 kB\nMemAvailable:  1000 kB\n").unwrap()["used_bytes"],
-        24576
-    );
-    assert!(memory("MemTotal: 10 kB\nMemAvailable: 11 kB\n").is_err());
-    assert!(memory("MemTotal: 1024 kB\n").is_err());
 }
 
 fn mode(args: &Value) -> Result<Value> {
@@ -305,7 +358,6 @@ fn mode(args: &Value) -> Result<Value> {
 pub fn call(registry: &jobs::Registry, name: &str, args: &Value) -> Result<Value> {
     match name {
         "sys.mode.set" => mode(args),
-        "sys.proc.memory" => memory(&std::fs::read_to_string("/proc/meminfo")?),
         "sys.flight.logs" => flight(args),
         _ if name.starts_with("sys.state.") => state(name, args),
         _ if name.starts_with("sys.proc.") => jobs::tool(registry, name, args),

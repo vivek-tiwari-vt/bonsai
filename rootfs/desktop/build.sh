@@ -12,7 +12,11 @@ cp -R /etc/apk/keys /etc/apk/repositories "$stage/etc/apk/"
 case "${1:-workstation}" in
     workstation)
         output=build/desktop.squashfs
-        set -- dbus seatd niri mousepad netsurf mesa-egl mesa-gles mesa-dri-gallium pipewire ;;
+        apk add --no-cache at-spi2-core-dev pkgconf
+        mkdir -p "$stage/usr/bin"
+        cc -Os -Wall -Wextra -Werror rootfs/desktop/widget.c -o "$stage/usr/bin/bonsai-widget" \
+            $(pkg-config --cflags --libs atspi-2 gobject-2.0)
+        set -- dbus at-spi2-core seatd niri mousepad netsurf mesa-egl mesa-gles mesa-dri-gallium pipewire ;;
     virtual)
         output=build/desktop-virtual.squashfs
         set -- ;;

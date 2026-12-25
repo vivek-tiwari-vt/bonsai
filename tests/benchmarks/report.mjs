@@ -9,7 +9,8 @@ for (const path of process.argv.slice(2)) {
       console.log(row.versions.join(", "));
       continue;
     }
-    const key = [row.kind, row.name || row.count, row.ram, row.cpus].filter(Boolean).join(" ");
+    const spacing = row.intervalMs && `interval=${row.intervalMs}ms`;
+    const key = [row.kind, row.name || row.count, row.ram, row.cpus, spacing].filter(Boolean).join(" ");
     if (!byTest.has(key)) byTest.set(key, []);
     byTest.get(key).push(row);
   }

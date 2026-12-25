@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
+import { auditStream } from "./audit.mjs";
 
 const directory = mkdtempSync("/tmp/bonsai-mcp-");
 const path = directory + "/control";
@@ -26,12 +27,18 @@ process.on("exit", () => {
   rmSync(directory, { recursive: true, force: true });
 });
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, close);
+const auditPath = directory + "/audit";
+const audit = process.env.AUDIT_LOG
+  ? await auditStream(auditPath, process.env.AUDIT_LOG, close) : null;
 process.stdin.on("end", close);
 process.stdout.on("error", close);
 server.listen(path, () => {
-  guest = spawn("/bin/sh", ["tests/boot_bench/qemu.sh"], {
+  const args = ["tests/boot_bench/qemu.sh"];
+  if (process.env.WORKSPACE_IMAGE) args.push("persistent");
+  guest = spawn("/bin/sh", args, {
     cwd: fileURLToPath(new URL("../", import.meta.url)),
-    env: { QEMU_ARCH: process.arch === "x64" ? "x86_64" : process.arch, ...process.env, MCP_SOCKET: path },
+    env: { QEMU_ARCH: process.arch === "x64" ? "x86_64" : process.arch, ...process.env,
+      MCP_SOCKET: path, AUDIT_SOCKET: audit ? auditPath : "" },
     stdio: ["ignore", "pipe", "inherit"],
   });
   // VirtIO discards early host data while the guest port is still closed.
@@ -47,6 +54,7 @@ server.listen(path, () => {
   guest.stdout.on("data", ready);
   guest.stdout.pipe(process.stderr);
   guest.on("exit", (code) => {
+    audit?.();
     if (code) process.exitCode = code;
     close();
   });

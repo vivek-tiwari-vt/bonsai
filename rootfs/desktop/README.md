@@ -24,9 +24,33 @@ This starts a software-rendered Weston display with Niri nested inside it. It wo
 {"node_id":"app-0","action":"click"}
 ```
 
-Refresh the tree before acting on numbered windows. Clicking a `window-*` node asks Niri to focus it. The shell exposes its own controls, window titles and focus. It cannot inspect arbitrary third-party application widgets. Dock and Tiles change the launcher layout. Mod+F toggles a Niri window between floating and tiled layouts.
+Refresh the tree before acting on numbered windows. Clicking a `window-*` node asks Niri to focus it. The shell exposes its own controls, window titles and focus. Dock and Tiles change the launcher layout. Mod+F toggles a Niri window between floating and tiled layouts.
+
+For token-sensitive clients, use `{"compact":true}` in `sys.ui.get_tree`.
+The [compact response](../../crates/mcp-sysbus/README.md#compact-desktop-responses)
+groups controls by role and preserves their action IDs. It can also include
+the focused text field when explicitly requested.
 
 The workstation launcher includes Foot, Mousepad and NetSurf GTK. The browser opens a blank page. The VM's network stays disconnected. Use a local `file://` URL to view an offline document. For files inside a branch, use a branch-local browser via [the app launcher](compat/).
+
+### Read and edit a focused GTK field
+
+Launch Mousepad through the workstation launcher. Once the editor has focus,
+call `sys.ui.get_tree` with `{"widgets":true}`. Find the `TextInput` node with
+an `atspi-` ID and its parent window ID. Pass the exact ID in `sys.ui.act`
+with `"action":"set_text"` and `"value":"Hello"`. This replaces the entire
+field. Fetch the tree again to verify the resulting text. The default tree
+omits application field contents. The editor remains unsaved.
+
+The [AT-SPI helper](widget.c) runs as the desktop user and checks the focused
+Niri window's process ID against the accessibility bus. It rescans on each
+request and only accepts the matching focused, showing, editable text or
+entry widget. Password roles and fields larger than 4096 UTF-8 bytes are
+excluded. A one-second deadline and traversal limits bound the query. Expect
+no widget for apps without compatible accessibility support or private
+branch sessions. This is an opt-in feature for trusted desktop applications
+and operators. Applications can mislabel sensitive content. Focus and text
+may change between inspection and action.
 
 ### Command bar
 
@@ -57,6 +81,6 @@ An `agentd run --desktop` session gets a private runtime directory without the h
 ## Development checks
 
 - `cargo test --locked --manifest-path crates/semantic-desktop/Cargo.toml` runs the launcher and bridge tests. Set `BONSAI_TEST_GUI=1` to open a real Iced test window. This host test uses a simulated Niri socket.
-- `make ACCEL=hvf verify-desktop` uses a real guest, Wayland compositor and Unix MCP transport. It checks the RAM gate, filters the launcher, changes its layout, launches applications on Niri, changes focus and detaches the desktop. It does not require screenshots.
+- `make ACCEL=hvf verify-desktop` uses a real guest, Wayland compositor and Unix MCP transport. It checks the RAM gate, filters the launcher, changes its layout, launches applications on Niri, edits and reads Mousepad text, rejects an edit after focus changes and detaches the desktop. It does not require screenshots.
 - `rootfs/desktop/build.sh virtual` inside the Alpine builder creates a smaller Weston-only extension for a launcher smoke check. It deliberately omits Niri and the multiwindow check.
 - `tests/desktop/wayland.sh` is for an isolated disposable Alpine builder after compiling the Linux shell. It installs test dependencies in that container.

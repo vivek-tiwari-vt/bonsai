@@ -8,3 +8,4 @@ publish = false
 libc = "0.2"
 cow-branch = { path = "../cow-branch" }
 mcp-sysbus = { path = "../mcp-sysbus" }
+serde_json = "1"

@@ -29,7 +29,7 @@ mkdir -p static
 cp "$dtc/lib/libfdt.a" static/
 ../qemu-$version/configure --target-list=aarch64-softmmu --without-default-features \
     --enable-hvf --disable-tcg --enable-fdt=system --extra-cflags="-I$dtc/include" \
-    --extra-ldflags="-L$PWD/static" --without-default-devices --with-devices-aarch64=bonsai \
+    --extra-ldflags="-L$PWD/static -Wl,-dead_strip -Wl,-x" --without-default-devices --with-devices-aarch64=bonsai \
     --disable-werror --disable-docs
 ninja -j"${JOBS:-5}" qemu-system-aarch64
 ./qemu-system-aarch64 --version

@@ -132,6 +132,64 @@ fn identity(meta: &fs::Metadata) -> (u64, u64, u64, i64, i64) {
     )
 }
 
+fn immutable_root(root: &str) -> io::Result<(u64, u64, u64, i64, i64)> {
+    let meta = fs::symlink_metadata(root)?;
+    if !meta.is_file()
+        || !meta.permissions().readonly()
+        || fs::canonicalize(root)? != Path::new(root)
+    {
+        return Err(Error::other(
+            "root must be an absolute, read-only regular file",
+        ));
+    }
+    let mut magic = [0; 4];
+    fs::File::open(root)?.read_exact(&mut magic)?;
+    if &magic != b"hsqs" {
+        return Err(Error::other("expected a SquashFS root"));
+    }
+    Ok(identity(&meta))
+}
+
+fn start(socket: &str, kernel: &str, root: &str) -> io::Result<()> {
+    let original = immutable_root(root)?;
+    if !Path::new(kernel).is_file() || fs::canonicalize(kernel)? != Path::new(kernel) {
+        return Err(Error::other("use the absolute canonical guest kernel path"));
+    }
+    request(
+        socket,
+        "PUT",
+        "/machine-config",
+        json!({"vcpu_count":1,"mem_size_mib":128}),
+    )?;
+    request(
+        socket,
+        "PUT",
+        "/boot-source",
+        json!({
+            "kernel_image_path":kernel,
+            "boot_args":"console=ttyS0 reboot=k panic=1 rootfstype=squashfs init=/sbin/agentd quiet bonsai.console=pipe"
+        }),
+    )?;
+    request(
+        socket,
+        "PUT",
+        "/drives/root",
+        json!({
+            "drive_id":"root","path_on_host":root,"is_root_device":true,"is_read_only":true
+        }),
+    )?;
+    if original != immutable_root(root)? {
+        return Err(Error::other("root changed while configuring VM"));
+    }
+    request(
+        socket,
+        "PUT",
+        "/actions",
+        json!({"action_type":"InstanceStart"}),
+    )?;
+    Ok(())
+}
+
 fn parallel(targets: &[&str], action: impl Fn(&str) -> io::Result<()> + Sync) -> io::Result<()> {
     thread::scope(|scope| {
         let workers: Vec<_> = targets
@@ -188,23 +246,7 @@ fn branch(source: &str, root: &str, state: &str, memory: &str, targets: &[&str])
             ));
         }
     }
-    let disk = || -> io::Result<_> {
-        let meta = fs::symlink_metadata(root)?;
-        if !meta.is_file()
-            || !meta.permissions().readonly()
-            || fs::canonicalize(root)? != Path::new(root)
-        {
-            return Err(Error::other(
-                "root must be an absolute, read-only regular file",
-            ));
-        }
-        let mut magic = [0; 4];
-        fs::File::open(root)?.read_exact(&mut magic)?;
-        if &magic != b"hsqs" {
-            return Err(Error::other("expected a SquashFS root"));
-        }
-        Ok(identity(&meta))
-    };
+    let disk = || immutable_root(root);
     let original = disk()?;
     let expected = config(source, root)?;
     execute(&[source, "full", state, memory])?;
@@ -246,6 +288,7 @@ fn branch(source: &str, root: &str, state: &str, memory: &str, targets: &[&str])
 
 fn execute(args: &[&str]) -> io::Result<()> {
     match args {
+        [socket, "start", kernel, root] => start(socket, kernel, root),
         [socket, op @ ("pause" | "resume")] => {
             let state = if *op == "pause" { "Paused" } else { "Resumed" };
             request(socket, "PATCH", "/vm", json!({"state":state}))?;
@@ -268,7 +311,7 @@ fn execute(args: &[&str]) -> io::Result<()> {
             branch(source, root, state, memory, targets)
         }
         _ => Err(Error::other(
-            "usage: vm-freezer SOCKET pause|resume|full|diff|restore [STATE MEMORY] or SOCKET branch ROOT STATE MEMORY TARGET...",
+            "usage: vm-freezer SOCKET start KERNEL ROOT|pause|resume|full STATE MEMORY|diff STATE MEMORY|restore STATE MEMORY|branch ROOT STATE MEMORY TARGET...",
         )),
     }
 }

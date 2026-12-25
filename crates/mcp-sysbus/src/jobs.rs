@@ -1,5 +1,7 @@
 //! Bounded session registry. Only agentd may start workloads.
+mod memory;
 use crate::{Result, number, optional, required};
+use memory::Budget;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -33,6 +35,7 @@ fn drain(mut pipe: impl Read + Send + 'static) -> (Output, thread::JoinHandle<()
 
 struct Job {
     child: Child,
+    budget: Budget,
     output: Output,
     error: Output,
     readers: Vec<thread::JoinHandle<()>>,
@@ -79,29 +82,32 @@ impl Job {
         Ok(())
     }
 
+    fn memory_current(&self) -> Option<u64> {
+        fs::read_to_string(vm_freezer::group(self.child.id()).join("memory.current"))
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+    }
+
     fn summary(&self, id: u64) -> Value {
         let group = vm_freezer::group(self.child.id());
         let live = self.status.is_none();
         let mut fields = json!({
             "id":id, "running":live,"exit_code":self.status.and_then(|s| s.code()),
+            "memory_request_bytes":self.budget.request, "memory_limit_bytes":self.budget.limit,
             "stdout":String::from_utf8_lossy(&self.output.lock().unwrap()),
             "stderr":String::from_utf8_lossy(&self.error.lock().unwrap()),
             "freeze_error":self.freeze_error
         });
         if live {
             fields["cpu_us"] = json!(vm_freezer::cpu_us(&group).ok());
-            fields["memory_bytes"] = json!(
-                fs::read_to_string(group.join("memory.current"))
-                    .ok()
-                    .and_then(|v| v.trim().parse::<u64>().ok())
-            );
+            fields["memory_bytes"] = json!(self.memory_current());
             fields["frozen"] = json!(vm_freezer::frozen(&group).ok());
             fields["cgroup"] = json!(fs::metadata(&group).ok().map(|m| m.ino()));
         }
         fields
     }
 
-    fn start(args: &Value, idle: Duration) -> Result<Self> {
+    fn start(args: &Value, idle: Duration, budget: Budget) -> Result<Self> {
         let mut cmd = Command::new("/sbin/agentd");
         cmd.arg("run");
         if let Some(id) = optional(args, "branch")? {
@@ -129,18 +135,20 @@ impl Job {
         }
         let child = cmd
             .env_clear()
+            .env("AGENT_MEMORY_BYTES", budget.limit.to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        Ok(Self::track(child, idle))
+        Ok(Self::track(child, idle, budget))
     }
 
-    fn track(mut child: Child, idle: Duration) -> Self {
+    fn track(mut child: Child, idle: Duration, budget: Budget) -> Self {
         let (output, a) = drain(child.stdout.take().unwrap());
         let (error, b) = drain(child.stderr.take().unwrap());
         Self {
             child,
+            budget,
             output,
             error,
             readers: vec![a, b],
@@ -209,7 +217,14 @@ fn full_registry_reaps_completed_jobs() {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let mut job = Job::track(child, Duration::from_secs(60));
+        let mut job = Job::track(
+            child,
+            Duration::from_secs(60),
+            Budget {
+                request: 8 * memory::MIB,
+                limit: 64 * memory::MIB,
+            },
+        );
         writeln!(job.child.stdin.as_mut().unwrap(), "{id}").unwrap();
         registry.lock().unwrap().jobs.insert(id, job);
     }
@@ -271,12 +286,27 @@ pub fn start_monitor(jobs: &Registry) {
 }
 
 pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
-    if matches!(name, "sys.proc.spawn" | "sys.proc.run") {
+    if matches!(name, "sys.proc.spawn" | "sys.proc.run" | "sys.proc.memory") {
         let synchronous = name.ends_with(".run");
+        // Admission and registration share one lock across all MCP clients.
         let mut jobs = registry.lock().unwrap();
-        if jobs.jobs.values().filter(|j| j.status.is_none()).count() >= jobs.active_limit {
+        let mut active = 0;
+        for job in jobs.jobs.values_mut() {
+            job.update()?;
+            active += usize::from(job.status.is_none());
+        }
+        if name == "sys.proc.memory" {
+            return Ok(jobs.memory()?.summary(active, jobs.active_limit));
+        }
+        if active >= jobs.active_limit {
             return Err(Error::other("too many active services"));
         }
+        let ms = number(args, "idle_ms", 500)?;
+        if !(50..=60_000).contains(&ms) {
+            return Err(Error::other("idle_ms must be between 50 and 60000"));
+        }
+        let budget = jobs.memory()?.admit(args)?;
+        let job = Job::start(args, Duration::from_millis(ms), budget)?;
         if jobs.jobs.len() >= jobs.retained_limit {
             if let Some(id) = jobs
                 .jobs
@@ -287,11 +317,6 @@ pub fn tool(registry: &Registry, name: &str, args: &Value) -> Result<Value> {
                 jobs.jobs.remove(&id);
             }
         }
-        let ms = number(args, "idle_ms", 500)?;
-        if !(50..=60_000).contains(&ms) {
-            return Err(Error::other("idle_ms must be between 50 and 60000"));
-        }
-        let job = Job::start(args, Duration::from_millis(ms))?;
         jobs.next += 1;
         let id = jobs.next;
         let answer = (!synchronous).then(|| job.summary(id));

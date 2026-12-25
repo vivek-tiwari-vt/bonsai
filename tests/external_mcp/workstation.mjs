@@ -62,6 +62,7 @@ export async function workstation(client, call) {
   }
   const active = await inspectUntil(job => job.running && job.stdout.includes("ready"));
   const allReadyMs = performance.now() - start;
+  assert(allReadyMs < 100, "Five branch workers took " + allReadyMs + " ms");
   assert.equal(new Set(active.map(job => job.cgroup)).size, 5);
   const overheadBytes = (await memory()) - idleBytes;
   assert(overheadBytes < 100_000_000, String(overheadBytes));
@@ -93,11 +94,13 @@ export async function workstation(client, call) {
   assert.equal(final.nodes.find(node => node.node_id === "result").value, content);
   const {encode} = await import("gpt-tokenizer/encoding/o200k_base");
   const semanticTokens = encode(JSON.stringify(final)).length;
-  // Model-independent comparison to the spec's low-end 5,000-token assumption.
-  // This is a payload budget, not a measured screenshot or provider bill.
-  assert(semanticTokens <= 750, String(semanticTokens));
+  const compact = await call("sys.ui.get_tree", {compact:true});
+  assert.equal(compact.l.result, content);
+  const compactTokens = encode(JSON.stringify(compact)).length;
+  // The separate paired calibration checks the image estimate without capturing this session.
+  assert(compactTokens < semanticTokens && semanticTokens <= 750);
   console.log(JSON.stringify({idleBytes, branchMs, allReadyMs, overheadBytes, discardMs, deniedBranch: 3,
-    semanticTokens, semanticBytes: Buffer.byteLength(JSON.stringify(final)), receipt: content.trim()}));
+    semanticTokens, compactTokens, semanticBytes: Buffer.byteLength(JSON.stringify(final)), receipt: content.trim()}));
   await call("sys.mode.set", { mode: "headless" });
   assert(!(await client.listTools()).tools.some(t => t.name.startsWith("sys.ui.")));
 }

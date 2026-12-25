@@ -1,0 +1,10 @@
+{"kind":"strict","round":1,"intervalMs":3000,"shellMs":52.852,"mcpMs":50.033,"setupDoneMs":42.903,"initMs":0.364,"usedBytes":14397440,"hostRssBytes":67911680,"ok":true}
+{"kind":"strict","round":2,"intervalMs":3000,"shellMs":67.973,"mcpMs":66.572,"setupDoneMs":61.363,"initMs":0.405,"usedBytes":14401536,"hostRssBytes":67731456,"ok":true}
+{"kind":"strict","round":3,"intervalMs":3000,"shellMs":73.596,"mcpMs":72.551,"setupDoneMs":67.802,"initMs":0.391,"usedBytes":14401536,"hostRssBytes":67698688,"ok":true}
+{"kind":"strict","round":4,"intervalMs":3000,"shellMs":89.077,"mcpMs":87.976,"setupDoneMs":82.779,"initMs":0.387,"usedBytes":14434304,"hostRssBytes":68304896,"ok":true}
+{"kind":"strict","round":5,"intervalMs":3000,"shellMs":76.621,"mcpMs":75.57,"setupDoneMs":70.788,"initMs":0.381,"usedBytes":14405632,"hostRssBytes":67911680,"ok":true}
+{"kind":"strict","round":6,"intervalMs":3000,"shellMs":81.817,"mcpMs":80.749,"setupDoneMs":75.541,"initMs":0.387,"usedBytes":14401536,"hostRssBytes":67960832,"ok":true}
+{"kind":"strict","round":7,"intervalMs":3000,"shellMs":85.522,"mcpMs":84.39,"setupDoneMs":79.62,"initMs":0.405,"usedBytes":14368768,"hostRssBytes":67862528,"ok":true}
+{"kind":"strict","round":8,"intervalMs":3000,"shellMs":83.195,"mcpMs":81.68,"setupDoneMs":76.093,"initMs":0.389,"usedBytes":14405632,"hostRssBytes":68173824,"ok":true}
+{"kind":"strict","round":9,"intervalMs":3000,"shellMs":74.493,"mcpMs":72.634,"setupDoneMs":67.496,"initMs":0.383,"usedBytes":14397440,"hostRssBytes":67829760,"ok":true}
+{"kind":"strict","round":10,"intervalMs":3000,"shellMs":82.06,"mcpMs":80.718,"setupDoneMs":74.653,"initMs":0.376,"usedBytes":14405632,"hostRssBytes":67977216,"ok":true}

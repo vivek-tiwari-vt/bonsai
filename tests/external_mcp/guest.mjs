@@ -6,6 +6,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 export function guest(options = {}) {
   const client = new Client({ name: "bonsai-verifier", version: "1" });
   const transport = new StdioClientTransport({
+    stderr: options.AUDIT_LOG ? "pipe" : "inherit",
     command: process.execPath,
     args: [fileURLToPath(new URL("../../tools/mcp-vm.mjs", import.meta.url))],
     env: { ...Object.fromEntries(["PATH", "QEMU", "ACCEL", "KERNEL", "QEMU_ARCH"]

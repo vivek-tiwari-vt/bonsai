@@ -11,6 +11,11 @@ call_ui() {
         echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
         printf '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sys.ui.%s","arguments":%s}}\n' "$1" "$2"
     } | /bin/mcp-sysbus --stdio | tail -1)
+    if [ "${3:-}" = stale ]; then
+        echo "$reply" | grep -q '"isError":true'
+        echo "$reply" | grep -q 'window focus changed'
+        return
+    fi
     case "$reply" in
         *'"isError":false'*) ;;
         *) echo "failed sys.ui.$1 $reply" >&2; cat /run/agentos/desktop.log >&2; exit 1 ;;
@@ -55,8 +60,25 @@ if [ -x /desktop/usr/bin/niri ]; then
     call_ui act '{"node_id":"clear","action":"click"}'
     call_ui act '{"node_id":"app-1","action":"click"}'
     wait_focused '.*Mousepad'
+    # Wait for GTK to register its focused editor with the accessibility bus.
+    attempts=0
+    while :; do
+        call_ui get_tree '{"widgets":true}'
+        editor=$(echo "$reply" | sed -n 's/.*"node_id":"\(atspi-[^"]*\)".*/\1/p')
+        [ -z "$editor" ] || break
+        attempts=$((attempts+1))
+        [ "$attempts" -lt 12 ] || { echo "$reply" >&2; cat /run/agentos/desktop.log >&2; exit 1; }
+        sleep 0.1
+    done
+    call_ui act "{\"node_id\":\"$editor\",\"action\":\"set_text\",\"value\":\"Bonsai widget check\"}"
+    call_ui get_tree '{"widgets":true}'
+    echo "$reply" | grep -q '"value":"Bonsai widget check"'
+    call_ui get_tree '{}'
+    if echo "$reply" | grep -q '"node_id":"atspi-'; then exit 1; fi
     call_ui act "{\"node_id\":\"$shell\",\"action\":\"click\"}"
     wait_focused Bonsai
+    call_ui act "{\"node_id\":\"$editor\",\"action\":\"set_text\",\"value\":\"Wrong window\"}" stale
+    echo AGENTOS_GTK_EDITOR_OK
     echo AGENTOS_WINDOWS_OK
 
     cd /

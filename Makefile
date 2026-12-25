@@ -25,13 +25,37 @@ build/workstation-kernel: $(KERNEL_INPUTS) kernel/workstation.config | builder
 workstation-kernel: build/workstation-kernel
 
 desktop-image: build/desktop.squashfs
-build/desktop.squashfs: $(wildcard rootfs/desktop/*.sh rootfs/desktop/*.json rootfs/desktop/*.kdl rootfs/desktop/compat/install.sh rootfs/desktop/compat/bonsai-app crates/semantic-desktop/src/*.rs crates/semantic-desktop/Cargo.*) Containerfile | builder
+build/desktop.squashfs: $(wildcard rootfs/desktop/*.sh rootfs/desktop/*.c rootfs/desktop/*.json rootfs/desktop/*.kdl rootfs/desktop/compat/install.sh rootfs/desktop/compat/bonsai-app crates/semantic-desktop/src/*.rs crates/semantic-desktop/Cargo.*) Containerfile | builder
 	$(ENGINE) run --rm $(MOUNTS) -e BONSAI_RUNTIMES --tmpfs /tmp:rw,exec,size=$(if $(findstring wine,$(BONSAI_RUNTIMES)),3g,1200m) $(BUILDER) rootfs/desktop/build.sh
 
 workstation: workstation-kernel image desktop-image
 
 .PHONY: verify-workstation verify-codex stress-codex verify
-verify: check verify-boot-ram verify-branch-rollback verify-zero-trust verify-mcp verify-external-mcp verify-models verify-desktop verify-compat verify-integrated
+verify: check verify-boot-ram verify-branch-rollback verify-zero-trust verify-mcp verify-external-mcp verify-models verify-desktop verify-compat verify-integrated verify-persistence verify-scheduling verify-audit verify-review
+
+.PHONY: verify-firecracker verify-firecracker-nested verify-persistence verify-scheduling verify-audit verify-review verify-http
+verify-firecracker-nested: all
+	$(RUN) tests/firecracker/nested.sh
+
+verify-firecracker: all
+	$(HOST_CARGO) build --locked --release -p vm-freezer
+	VM_FREEZER=build/host-target/release/vm-freezer tests/firecracker/run.sh
+
+verify-persistence: all tests/external_mcp/node_modules/.package-lock.json
+	ENGINE=$(ENGINE) ACCEL=$(ACCEL) node tests/persistence/verify.mjs
+
+verify-scheduling verify-audit verify-review: all tests/external_mcp/node_modules/.package-lock.json
+	ACCEL=$(ACCEL) node tests/external_mcp/$(@:verify-%=%).mjs
+
+verify-http: kernel developer-image broker tests/external_mcp/node_modules/.package-lock.json
+	ACCEL=$(ACCEL) PROXY=build/host-target/debug/examples/loopback tests/security_redteam/run.sh --http
+
+.PHONY: verify-calibration verify-compact
+verify-calibration: all desktop-image tests/external_mcp/node_modules/.package-lock.json
+	ACCEL=$(ACCEL) node tests/desktop/calibration.mjs
+
+verify-compact: all desktop-image tests/external_mcp/node_modules/.package-lock.json
+	ACCEL=$(ACCEL) node tests/external_mcp/compact.mjs
 
 verify-workstation: workstation build/bench
 	KERNEL=build/workstation-kernel GUEST_RAM=768M DESKTOP_IMAGE=build/desktop.squashfs ACCEL=$(ACCEL) build/bench --desktop
@@ -162,10 +186,12 @@ verify-boot-series verify-prepared-boots: all build/bench
 # Use one dedicated ARM64 runner. Keep large image builds and timed suites serial.
 .PHONY: acceptance
 .NOTPARALLEL: acceptance
-acceptance: check verify-workstation verify-wine verify-codex verify-claude verify-oci baselines verify
+acceptance: check verify-workstation verify-wine verify-codex verify-claude verify-oci baselines verify verify-http verify-firecracker-nested verify-compact verify-calibration
+	ENGINE=$(ENGINE) ACCEL=$(ACCEL) node tests/persistence/verify.mjs --all-disks
 	$(RUN) cargo test -j1 --locked --workspace
+	$(RUN) cargo test -j1 --locked -p mcp-sysbus full_registry_reaps_completed_jobs -- --ignored
 	ACCEL=$(ACCEL) node tests/external_mcp/latency.mjs > build/latency.jsonl
 	ACCEL=$(ACCEL) node tests/external_mcp/stress.mjs > build/stress.jsonl
 	ACCEL=$(ACCEL) WORKLOADS=codex node tests/external_mcp/stress.mjs > build/codex.jsonl
 	node tests/benchmarks/report.mjs build/latency.jsonl build/stress.jsonl build/codex.jsonl
-	$(MAKE) verify-prepared-boots
+	$(MAKE) verify-boot-series

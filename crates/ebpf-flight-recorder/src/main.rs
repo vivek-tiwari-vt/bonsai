@@ -69,6 +69,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .open(LOG)
     };
     let mut log = open_log()?;
+    // Only the recorder can write the optional host-owned audit stream.
+    let mut audit = if fs::exists("/dev/bonsai-audit")? {
+        let mut port = OpenOptions::new().write(true).open("/dev/bonsai-audit")?;
+        port.write_all(b"{\"guest_dropped_events\":0}\n")?;
+        Some(port)
+    } else {
+        None
+    };
     let mut bytes = log.metadata()?.len();
     let mut fd = libc::pollfd {
         fd: events.as_raw_fd(),
@@ -112,12 +120,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 bytes = 0;
             }
             log.write_all(line.as_bytes())?;
+            if let Some(port) = &mut audit {
+                port.write_all(line.as_bytes())?;
+            }
             bytes += line.len() as u64;
         }
         let total = lost.get(&0, 0)?.iter().sum::<u64>();
         if total != reported {
             fs::write("/run/agentos/flight.tmp", total.to_string())?;
             fs::rename("/run/agentos/flight.tmp", LOSS)?;
+            if let Some(port) = &mut audit {
+                writeln!(port, "{}", json!({"guest_dropped_events":total}))?;
+            }
             reported = total;
         }
     }

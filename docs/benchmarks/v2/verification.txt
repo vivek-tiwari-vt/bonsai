@@ -1,0 +1,162 @@
+Selected console output. See README.md for test conditions and all timing misses.
+
+Linux Rust tests, including the separate full-registry test, and desktop tests
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 8 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.38s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+Development diagnostic during concurrent kernel compilation
+shell_ready_ms=158.555 mcp_ready_ms=153.581 launch_to_init_done_ms=145.037 init_us=472 guest_used_bytes=14499840 host_rss_kib=70640
+shell_ready_ms=52.917 mcp_ready_ms=51.858 launch_to_init_done_ms=47.048 init_us=1066 guest_used_bytes=14487552 host_rss_kib=70880
+shell_ready_ms=52.815 mcp_ready_ms=51.349 launch_to_init_done_ms=44.776 init_us=333 guest_used_bytes=14548992 host_rss_kib=70640
+shell_ready_ms=61.501 mcp_ready_ms=59.788 launch_to_init_done_ms=54.976 init_us=428 guest_used_bytes=14516224 host_rss_kib=38848
+
+Emulated QEMU TCG smoke
+agentos# AGENTOS_PROBE_OK
+shell_ready_ms=946.891 mcp_ready_ms=928.287 launch_to_init_done_ms=714.501 init_us=37875 guest_used_bytes=14364672 host_rss_kib=121020
+
+Release checks (make -k, one verify-boot-ram failure)
+build/rootfs.squashfs 2170880 bytes (limit 25000000)
+build/agentd 528704 bytes (limit 5000000)
+Static: /bin/agentctl
+Static: /bin/busybox
+Static: /bin/mcp-sysbus
+Static: /sbin/agentd
+Static: /sbin/flight-recorder
+agentos# AGENTOS_PROBE_OK
+shell_ready_ms=160.108 mcp_ready_ms=158.692 launch_to_init_done_ms=153.640 init_us=445 guest_used_bytes=14405632 host_rss_kib=66272
+boot 1/1 failed: Phase 1 budget exceeded (100 ms shell, 30 MB RAM, <15 ms init)
+make: *** [verify-boot-ram] Error 1
+agentos# AGENTOS_PROBE_OK
+rollback_with_sha256_us=4561
+restored_sha256=de36e0ad604e8e9a2e7d39a609a67a73abf8c803339c255502763ce299036e66  /tmp/files
+AGENTOS_BRANCH_OK
+shell_ready_ms=47.271 mcp_ready_ms=46.198 launch_to_init_done_ms=41.771 init_us=351 guest_used_bytes=14397440 host_rss_kib=66544
+agentos# AGENTOS_PROBE_OK
+deliberate_overflow_drops=1579
+AGENTOS_SECURITY_OK
+shell_ready_ms=72.042 mcp_ready_ms=70.815 launch_to_init_done_ms=65.680 init_us=403 guest_used_bytes=16171008 host_rss_kib=69024
+host_denials=12
+agentos# AGENTOS_PROBE_OK
+agentos# frozen_cpu_delta_us=0 wake_us=510
+AGENTOS_MCP_OK
+shell_ready_ms=45.662 mcp_ready_ms=44.016 launch_to_init_done_ms=39.006 init_us=368 guest_used_bytes=14401536 host_rss_kib=66704
+agentos# {"tools":25,"branches":5,"spawnMs":0.6617090000000303,"frozenCpuDeltaUs":0,"wakeUs":70}
+agentos# AGENTOS_PROBE_OK
+agentos# model_readers=50 mapped_kib=204800 proportional_kib=4050
+AGENTOS_MODELS_OK
+shell_ready_ms=63.880 mcp_ready_ms=62.788 launch_to_init_done_ms=57.633 init_us=707 guest_used_bytes=17948672 host_rss_kib=74544
+agentos# AGENTOS_PROBE_OK
+agentos# desktop_guest_used_bytes=130662400
+AGENTOS_GTK_EDITOR_OK
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=53.534 mcp_ready_ms=52.460 launch_to_init_done_ms=47.974 init_us=391 guest_used_bytes=19038208 host_rss_kib=80400
+agentos# AGENTOS_PROBE_OK
+AGENTOS_COMPAT_OK
+shell_ready_ms=53.172 mcp_ready_ms=52.077 launch_to_init_done_ms=47.197 init_us=458 guest_used_bytes=19038208 host_rss_kib=80224
+agentos# {"idleBytes":133509120,"branchMs":0.9476669999999103,"allReadyMs":40.15287500000022,"overheadBytes":3080192,"discardMs":0.7798330000000533,"deniedBranch":3,"semanticTokens":263,"compactTokens":91,"semanticBytes":976,"receipt":"Total 42 credits"}
+{"tools":25,"branches":5,"spawnMs":0.8790420000000267,"frozenCpuDeltaUs":0,"wakeUs":63}
+host_denials=1
+{"crashRestarts":3,"sdkSync":true,"checkpoint":true,"pendingBranch":true,"promotion":true,"whiteout":true,"rollback":true,"exclusive":true,"refusedCorruptDisk":true}
+agentos# {"reservation":61865984,"frozenAvailable":27131904,"deniedWhileFrozen":2,"reclaimed":true}
+{"persisted":7,"verified":true}
+{"review":"ok","exitStatus":17,"isolated":true,"symlinkRejected":true}
+agentos# {"fullTokens":256,"compactTokens":84,"editorReadback":true}
+{"width":1024,"height":640,"pngBytes":94313,"estimatedImageTokens":765,"fullTokens":285,"compactTokens":64,"estimatedFullSavingsPercent":62.75,"estimatedCompactSavingsPercent":91.63}
+agentos# AGENTOS_PROBE_OK
+agentos# desktop_guest_used_bytes=132472832
+AGENTOS_GTK_EDITOR_OK
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=72.572 mcp_ready_ms=71.333 launch_to_init_done_ms=66.597 init_us=2502 guest_used_bytes=20426752 host_rss_kib=99280
+{"image":"docker.io/library/alpine:3.25.1","architecture":"arm64","diff":"sha256:9a47fce9f53680ba207d0536d94f1ed4c16d65db13dc6cea7af8daed9fd072b0","uid":1000,"promoted":true,"rolledBack":true}
+agentos# {"version":"codex-cli 0.130.0","uid":"1000","help":true,"execHelp":true}
+agentos# {"version":"2.1.358 (Claude Code)","uid":1000,"offline":true}
+KVM device present
+Linux (none) 7.3.11-0-virt #1-Alpine SMP PREEMPT_DYNAMIC 2026-12-23 12:38:31 aarch64 Linux
+Firecracker v1.18.0
+source FC_SOURCE_READY
+first FC_CLONE_READY
+second FC_CLONE_READY
+source FC_SOURCE_UNCHANGED
+first FC_CLONE_ISOLATED
+second FC_CLONE_ISOLATED
+restored FC_RESTORED_ORIGINAL
+BONSAI_FIRECRACKER_OK
+
+HTTP broker, Nix sample and Flatpak registration
+agentos# BONSAI_HTTP_OK
+host_denials=3
+AGENTOS_PACKAGES_OK
+
+Weston, separate compositor test
+true
+true
+true
+true
+   28  21m weston
+   31  23m semantic-deskto
+
+Wine ARM64, selected lines including diagnostics
+wine-11.21
+BonsaiWindows
+819.1M	.bonsai-apps/org.bonsai.Cmd/wine
+Written by Windows ARM64
+AGENTOS_WINE_OK
+shell_ready_ms=104.666 mcp_ready_ms=102.788 launch_to_init_done_ms=97.541 init_us=2209 guest_used_bytes=26714112 host_rss_kib=88144
+err:ntoskrnl:ZwLoadDriver failed to create driver L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\winebth": c00000e5
+err:ole:CoMarshalInterface Failed to marshal the interface {6d5140c1-7436-11ce-8034-00aa006009fa}, hr 0x80004002
+err:ole:CoMarshalInterface Failed to marshal the interface {6d5140c1-7436-11ce-8034-00aa006009fa}, hr 0x800736b7
+err:ole:StdMarshalImpl_MarshalInterface Failed to create ifstub, hr 0x80004002
+err:ole:StdMarshalImpl_MarshalInterface Failed to create ifstub, hr 0x800736b7
+err:ole:apartment_createwindowifneeded CreateWindow failed with error 0
+err:ole:apartment_createwindowifneeded CreateWindow failed with error 14007
+err:ole:apartment_createwindowifneeded CreateWindow failed with error 3
+err:ole:apartment_get_local_server_stream Failed: 0x80004002
+err:ole:apartment_get_local_server_stream Failed: 0x800736b7
+err:ole:start_rpcss Failed to open RpcSs service
+err:setupapi:SetupDiInstallDevice Failed to control service L"winebth" for device L"ROOT\\WINE\\winebth", error 1062.
+
+Repeat make ACCEL=hvf verify (exit 0) and combined disk probe
+agentos# AGENTOS_PROBE_OK
+shell_ready_ms=58.695 mcp_ready_ms=57.647 launch_to_init_done_ms=52.582 init_us=390 guest_used_bytes=14368768 host_rss_kib=66272
+agentos# AGENTOS_PROBE_OK
+rollback_with_sha256_us=4096
+AGENTOS_BRANCH_OK
+shell_ready_ms=48.539 mcp_ready_ms=47.462 launch_to_init_done_ms=42.580 init_us=357 guest_used_bytes=14438400 host_rss_kib=66496
+agentos# AGENTOS_PROBE_OK
+AGENTOS_SECURITY_OK
+shell_ready_ms=54.359 mcp_ready_ms=53.107 launch_to_init_done_ms=48.568 init_us=421 guest_used_bytes=16166912 host_rss_kib=69184
+host_denials=12
+agentos# AGENTOS_PROBE_OK
+AGENTOS_MCP_OK
+shell_ready_ms=47.105 mcp_ready_ms=45.987 launch_to_init_done_ms=41.026 init_us=474 guest_used_bytes=14405632 host_rss_kib=66544
+agentos# AGENTOS_PROBE_OK
+AGENTOS_MODELS_OK
+shell_ready_ms=56.977 mcp_ready_ms=55.825 launch_to_init_done_ms=50.653 init_us=779 guest_used_bytes=17948672 host_rss_kib=74928
+agentos# AGENTOS_PROBE_OK
+AGENTOS_GTK_EDITOR_OK
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=60.919 mcp_ready_ms=59.406 launch_to_init_done_ms=54.002 init_us=812 guest_used_bytes=19038208 host_rss_kib=80000
+agentos# AGENTOS_PROBE_OK
+AGENTOS_COMPAT_OK
+shell_ready_ms=54.342 mcp_ready_ms=53.332 launch_to_init_done_ms=48.616 init_us=388 guest_used_bytes=19038208 host_rss_kib=79920
+agentos# {"idleBytes":133742592,"branchMs":0.9569169999999758,"allReadyMs":9.777750000000196,"overheadBytes":1933312,"discardMs":0.41554199999973207,"deniedBranch":3,"semanticTokens":258,"compactTokens":86,"semanticBytes":976,"receipt":"Total 42 credits"}
+host_denials=1
+{"crashRestarts":3,"sdkSync":true,"checkpoint":true,"pendingBranch":true,"promotion":true,"whiteout":true,"rollback":true,"exclusive":true,"refusedCorruptDisk":true}
+agentos# {"reservation":61865984,"frozenAvailable":27123712,"deniedWhileFrozen":2,"reclaimed":true}
+{"persisted":7,"verified":true}
+{"review":"ok","exitStatus":17,"isolated":true,"symlinkRejected":true}
+agentos# BONSAI_ALL_DISKS_OK

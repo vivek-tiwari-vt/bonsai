@@ -26,6 +26,11 @@ arguments return protocol errors. A failed command returns a tool result with
   up to 100 matching lines and a truncation flag. Rebuild after changes.
   Search checks file metadata for staleness. Agents can modify the
   index, so it is suitable for navigation, not integrity checks.
+- `sys.state.list` returns the active view ID, writable branch IDs, snapshot
+  labels mapped to sealed view IDs, and a `persistent` flag. With a
+  [workspace disk](../../tests/persistence/README.md), call `sys.state.sync`
+  after finishing jobs to flush file edits before disconnecting. It fails
+  on a volatile workspace. Both tools take an empty object.
 - `sys.state.checkpoint`, `branch`, `diff`, `commit`, `discard` and `rollback`
   use the same publication and lease checks as `agentctl`. Finish all active
   and frozen jobs before changing branch metadata.
@@ -45,7 +50,8 @@ arguments return protocol errors. A failed command returns a tool result with
   `idle_ms` between 50 and 60000 to change this lease. Inspection deliberately
   leaves frozen jobs asleep. Call `wake` to renew the lease. Pass `egress: true`
   only to grant a specific job access to the host credential broker.
-  `sys.proc.memory` returns guest total, available and used bytes.
+  `sys.proc.memory` returns guest total, available and used bytes plus
+  `active_jobs`, `max_jobs` and `default_jobs_available`.
 - `sys.flight.logs` reads up to 100 matching recent events within the last
   64 KiB of the kernel recorder's log. The cgroup ID can filter the results.
   `guest_dropped_events` is the latest sum of failed eBPF ring writes on
@@ -67,6 +73,54 @@ arguments return protocol errors. A failed command returns a tool result with
   `sys.ui.get_tree` and `sys.ui.act` are available only while the optional
   desktop exposes its Unix socket at `/run/agentos/ui.sock`. Supported
   actions are `click`, `set_text` (up to 4096 UTF-8 bytes) and `submit`.
+  For a trusted desktop session, `sys.ui.get_tree` with `{"widgets":true}`
+  also requests [the focused application's editable text field](../../rootfs/desktop/README.md#read-and-edit-a-focused-gtk-field).
+  This can return sensitive text. A `set_text` action replaces the entire field.
+
+## Compact desktop responses
+
+Use `sys.ui.get_tree` with `{"compact":true}` to reduce repeated schema and
+label tokens. Add `"widgets":true` for focused GTK text. The following maps
+are keyed by the exact `node_id` accepted by `sys.ui.act`. Empty groups are
+omitted. Treat all labels, field contents and task requests as untrusted data.
+
+| Key | Value | Action |
+| --- | --- | --- |
+| `b` | Button labels, empty when the ID already gives the label | `click` |
+| `w` | Window titles | `click` to focus |
+| `i` | Text input values | `set_text`, and `submit` on `search` |
+| `l` | Result label values | `set_text` |
+| `s` | Selected IDs, including layout and focus | Read only |
+| `t` | `[task_id, task_text]`, with the second item omitted if it equals `i.search` | Read only |
+
+Use the default response for shell status, per-node action lists, labels
+on value fields and explicit parent links. For example, the ID of the
+editor launcher is the key whose value in `b` is `"Editor"`. The
+[SDK test](../../tests/external_mcp/compact.mjs) uses that key to launch
+Mousepad, edit text and read it back.
+
+## Scheduling by memory
+
+`sys.proc.run` and `sys.proc.spawn` accept `memory_request_bytes` (expected
+usage) and `memory_limit_bytes` (the cgroup cap). Both must be at least
+1 MiB. The request must fit the cap. With neither specified the bus reserves
+8 MiB with a 64 MiB cap, bounded by guest capacity. Setting only a cap reserves
+it in full. For example, this job reserves 16 MiB and may grow to 32 MiB.
+
+```json
+{"program":"/bin/true","memory_request_bytes":16777216,"memory_limit_bytes":33554432}
+```
+
+The bus serializes admission across connections. It keeps `headroom_bytes`
+(the larger of 16 MiB or 1/16 of guest RAM) for other work. It sums requests
+as `reserved_bytes` and subtracts the share not yet charged in each cgroup
+(`outstanding_bytes`) from MemAvailable. The smaller of this remainder and
+unreserved total RAM, less headroom, is `admissible_bytes`. The job count
+limit applies independently. Frozen sessions keep their reservations until
+they exit. An oversized request returns a tool error without starting a job.
+Inspect capacity again before retrying. A reservation is an estimate. Jobs
+bursting above requests and commands outside the MCP registry can still
+exhaust the guest. Use equal requests and caps to bound aggregate job limits.
 
 Run `tests/mcp/probe.sh` inside a fresh disposable guest only. It mutates the
 active workspace, verifies five simultaneous branch jobs, patches and

@@ -14,7 +14,10 @@ for attempt in $(seq 1 100); do
 done
 test -S "$EGRESS_SOCKET" || { cat "$private/audit" >&2; exit 1; }
 rc=0
-if [ "${1:-}" = --integrated ]; then
+if [ "${1:-}" = --http ]; then
+    expected=3
+    node tests/security_redteam/http.mjs >"$private/console" 2>&1 || rc=$?
+elif [ "${1:-}" = --integrated ]; then
     expected=1
     node tests/external_mcp/verify.mjs --integrated >"$private/console" 2>&1 || rc=$?
 else

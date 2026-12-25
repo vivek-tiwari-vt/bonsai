@@ -77,7 +77,9 @@ fn valid(schema: &Value, args: &Value) -> bool {
                         .as_array()
                         .is_none_or(|allowed| allowed.contains(value))
                 }
-                Some("integer") => value.as_u64().is_some_and(|n| n > 0),
+                Some("integer") => value
+                    .as_u64()
+                    .is_some_and(|n| n >= kind["minimum"].as_u64().unwrap_or(1)),
                 Some("boolean") => value.is_boolean(),
                 Some("array") => value
                     .as_array()
@@ -236,6 +238,14 @@ mod tests {
             );
             assert!(valid(command, &json!({"program":"/bin/id"})));
             assert!(valid(command, &json!({"program":"/bin/id","egress":true})));
+            assert!(valid(
+                command,
+                &json!({"program":"/bin/id","memory_request_bytes":1048576,"memory_limit_bytes":8388608})
+            ));
+            assert!(!valid(
+                command,
+                &json!({"program":"/bin/id","memory_limit_bytes":1048575})
+            ));
             assert!(!valid(
                 command,
                 &json!({"program":"/bin/id","egress":"true"})

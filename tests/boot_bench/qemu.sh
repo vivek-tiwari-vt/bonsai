@@ -4,6 +4,11 @@ case ${QEMU_ARCH:-$(uname -m)} in
     arm64|aarch64)
         emulator=qemu-system-aarch64
         machine=virt,gic-version=3
+        # The bundled HVF build supports a smaller device tree. Six slots
+        # cover the NIC, serial controller, root and all three optional disks.
+        case "${QEMU:-}" in
+            */qemu-small/*) machine=$machine,virtio-mmio-transports=6 ;;
+        esac
         # The small direct-boot guest uses the device tree and VirtIO MMIO.
         # Keep the full address map and PCI interrupt controller for larger guests.
         if [ "${KERNEL:-build/kernel}" = build/kernel ]; then
@@ -30,9 +35,20 @@ serial=stdio
 mode=tty
 if [ ! -t 0 ]; then mode=pipe; fi
 if [ "${1:-}" = interactive ]; then serial=mon:stdio; fi
+workspace=
+# Destructive test probes must never inherit a user's real workspace.
+case ${1:-} in
+    interactive) workspace=${WORKSPACE_IMAGE:-} ;;
+    persistent) workspace=${WORKSPACE_IMAGE:?persistent mode requires WORKSPACE_IMAGE} ;;
+esac
 set --
-if [ -n "${EGRESS_SOCKET:-}${MCP_SOCKET:-}" ]; then
+if [ -n "${EGRESS_SOCKET:-}${MCP_SOCKET:-}${AUDIT_SOCKET:-}" ]; then
     set -- "$@" -device "virtio-serial-$bus,id=ports"
+fi
+if [ -n "${AUDIT_SOCKET:-}" ]; then
+    case "$AUDIT_SOCKET" in *,*) echo 'Invalid socket path' >&2; exit 2 ;; esac
+    set -- "$@" -chardev "socket,id=audit,path=$AUDIT_SOCKET" \
+        -device virtserialport,bus=ports.0,nr=3,chardev=audit,name=bonsai.audit
 fi
 if [ -n "${MCP_SOCKET:-}" ]; then
     case "$MCP_SOCKET" in *,*) echo 'Invalid socket path' >&2; exit 2 ;; esac
@@ -49,11 +65,26 @@ case "$rootfs" in *,*) echo 'Invalid rootfs path' >&2; exit 2 ;; esac
 case "${MAX_JOBS:-8}" in *[!0-9]*) echo 'Invalid job limit' >&2; exit 2 ;; esac
 set -- "$@" -drive "file=$rootfs,if=none,id=os,format=raw,readonly=on" \
     -device "virtio-blk-$bus,drive=os,serial=bonsai-os"
-for id in desktop models; do
-    if [ "$id" = desktop ]; then image=${DESKTOP_IMAGE:-}; else image=${MODELS_IMAGE:-}; fi
+storage=
+for id in desktop models workspace; do
+    access=readonly=on
+    case $id in
+        desktop) image=${DESKTOP_IMAGE:-} ;;
+        models) image=${MODELS_IMAGE:-} ;;
+        workspace)
+            image=$workspace
+            if [ -n "$image" ]; then
+                case $image in /*) ;; *) echo 'Use an absolute workspace path' >&2; exit 2 ;; esac
+                [ -f "$image" ] && [ ! -L "$image" ] && [ -w "$image" ] || {
+                    echo 'Expected a writable workspace image file' >&2; exit 2;
+                }
+                access=cache=writeback,file.locking=on
+                storage=bonsai.workspace=required
+            fi ;;
+    esac
     [ -n "$image" ] || continue
     case "$image" in *,*) echo 'Invalid image path' >&2; exit 2 ;; esac
-    disk="file=$image,if=none,id=$id,format=raw,readonly=on"
+    disk="file=$image,if=none,id=$id,format=raw,$access"
     device="virtio-blk-$bus,drive=$id,serial=bonsai-$id"
     # ARM virt discovers MMIO devices in reverse order. Keep the root disk on vda.
     if [ "$bus" = device ]; then
@@ -67,4 +98,4 @@ exec "${QEMU:-$emulator}" -machine "$machine" -accel "$accel" -cpu "$cpu" -m "${
     -nodefaults -no-reboot -display none -serial "$serial" -nic none \
     -kernel "${KERNEL:-build/kernel}" -device "virtio-net-$bus" \
     "$@" \
-    -append "console=$console root=/dev/vda rootfstype=squashfs ro init=/sbin/agentd quiet panic=1 bonsai.console=$mode bonsai.max_jobs=${MAX_JOBS:-8}"
+    -append "console=$console root=/dev/vda rootfstype=squashfs ro init=/sbin/agentd quiet panic=1 bonsai.console=$mode bonsai.max_jobs=${MAX_JOBS:-8} $storage"

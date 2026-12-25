@@ -33,9 +33,14 @@ fn main() -> io::Result<()> {
         }
         return Ok(());
     }
+    if let ["branch", "list"] = words.as_slice() {
+        println!("{}", cow::list()?);
+        return Ok(());
+    }
     let start = Instant::now();
     let _lock = cow::lock()?;
     match words.as_slice() {
+        ["sync"] => return cow::sync(),
         ["checkpoint", "create", label] => {
             cow::checkpoint(label)?;
             println!("{label}");
@@ -51,7 +56,7 @@ fn main() -> io::Result<()> {
         ["branch", "rollback", label] => cow::rollback(label)?,
         _ => {
             return Err(Error::other(
-                "expected checkpoint create LABEL or branch spawn LABEL --count N or branch diff|commit|discard ID or branch rollback LABEL",
+                "expected sync, checkpoint create LABEL or branch list|spawn LABEL --count N or branch diff|commit|discard ID or branch rollback LABEL",
             ));
         }
     }

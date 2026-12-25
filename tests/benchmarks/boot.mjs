@@ -2,11 +2,15 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
+import { setTimeout as wait } from "node:timers/promises";
 import assert from "node:assert/strict";
 
 const runs = Number(process.env.BOOT_RUNS || 100);
+const interval = Number(process.env.BOOT_INTERVAL_MS ?? 0);
 assert(Number.isInteger(runs) && runs > 0);
+assert(Number.isInteger(interval) && interval >= 0 && interval <= 2147483647);
 for (let round = 1; round <= runs; round++) {
+  if (round > 1 && interval) await wait(interval);
   const proc = spawn("build/bench", ["--strict"], {
     stdio: ["ignore", "pipe", "pipe"], env: {...process.env, BOOT_RUNS:"1"},
   });
@@ -14,6 +18,7 @@ for (let round = 1; round <= runs; round++) {
   let diagnostic = "";
   proc.stderr.on("data", data => { diagnostic = (diagnostic + data).slice(-512); });
   const row = {kind:"strict", round};
+  if (interval) row.intervalMs = interval;
   for await (const line of createInterface({input:proc.stdout})) {
     if (!line.startsWith("shell_ready_ms=")) continue;
     const values = Object.fromEntries(line.split(" ").map(pair => pair.split("=")));

@@ -3,6 +3,7 @@ mod apps;
 #[cfg(feature = "gui")]
 mod gui;
 mod shell;
+mod widget;
 
 use serde_json::{Value, json};
 use shell::Shell;

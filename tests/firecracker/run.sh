@@ -1,0 +1,81 @@
+#!/bin/sh
+# Launch disposable Firecracker processes on a Linux KVM host.
+set -eu
+if ! test -c /dev/kvm || ! test -r /dev/kvm || ! test -w /dev/kvm; then
+    echo "Firecracker requires read/write access to /dev/kvm" >&2
+    exit 1
+fi
+fc=${FIRECRACKER:-firecracker}
+ctl=${VM_FREEZER:-vm-freezer}
+kernel=$(realpath "${KERNEL:-build/kernel}")
+"$fc" --version
+umask 077
+dir=$(mktemp -d /tmp/bonsai-fc.XXXXXXXX)
+pids=""
+cleanup() {
+    rc=$?
+    for pid in $pids; do kill "$pid" 2>/dev/null || true; done
+    for pid in $pids; do wait "$pid" 2>/dev/null || true; done
+    if [ "$rc" != 0 ]; then
+        for log in "$dir"/*.log; do tail -40 "$log" >&2; done
+    fi
+    rm -rf "$dir"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+root=$dir/root.squashfs
+cp "${ROOTFS_IMAGE:-build/rootfs.squashfs}" "$root"
+chmod 444 "$root"
+
+launch() {
+    mkfifo "$dir/$1.in"
+    "$fc" --api-sock "$dir/$1.sock" 0<>"$dir/$1.in" >"$dir/$1.log" 2>&1 &
+    pid=$!
+    pids="$pids $pid"
+    for attempt in $(seq 1 100); do
+        test ! -S "$dir/$1.sock" || return 0
+        kill -0 "$pid" || return 1
+        sleep .1
+    done
+    return 1
+}
+
+expect() {
+    for attempt in $(seq 1 300); do
+        if grep -Fq "$2" "$dir/$1.log"; then
+            echo "$1 $2"
+            return 0
+        fi
+        sleep .1
+    done
+    echo "Missing $2 on $1" >&2
+    return 1
+}
+
+# Opening the FIFO read-write avoids a blocked writer if Firecracker exits.
+# Split each marker so echoed input cannot make a failed command pass.
+check() {
+    printf '%s && echo FC_"%s"\n' "$2" "$3" 1<>"$dir/$1.in"
+    expect "$1" "FC_$3"
+}
+
+launch source
+"$ctl" "$dir/source.sock" start "$kernel" "$root"
+expect source 'agentos# '
+check source 'test -S /run/agentos/mcp.sock && test ! -e /sys/class/net/eth0 && claim=in_ram && echo retained > /workspace/probe' SOURCE_READY
+
+launch first
+launch second
+"$ctl" "$dir/source.sock" branch "$root" "$dir/state" "$dir/ram" "$dir/first.sock" "$dir/second.sock"
+for vm in first second; do
+    check "$vm" 'test "$claim" = in_ram && test "$(cat /workspace/probe)" = retained && echo '"$vm"' > /workspace/probe' CLONE_READY
+done
+"$ctl" "$dir/source.sock" resume
+check source 'test "$(cat /workspace/probe)" = retained && echo source > /workspace/probe' SOURCE_UNCHANGED
+for vm in first second; do
+    check "$vm" 'test "$(agentd run id -u)" = 1000 && test "$(cat /workspace/probe)" = '"$vm" CLONE_ISOLATED
+done
+launch restored
+"$ctl" "$dir/restored.sock" restore "$dir/state" "$dir/ram"
+check restored 'test "$claim" = in_ram && test "$(cat /workspace/probe)" = retained' RESTORED_ORIGINAL
+echo BONSAI_FIRECRACKER_OK

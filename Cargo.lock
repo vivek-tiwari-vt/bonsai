@@ -17,6 +17,7 @@ dependencies = [
  "cow-branch",
  "libc",
  "mcp-sysbus",
+ "serde_json",
 ]
 
 [[package]]

@@ -55,6 +55,7 @@ pub struct Shell {
     pub windows: Vec<Control>,
     apps: Vec<App>,
     niri: Option<PathBuf>,
+    focused: Option<(u64, u32)>,
 }
 
 impl Shell {
@@ -68,6 +69,7 @@ impl Shell {
             windows: Vec::new(),
             apps,
             niri,
+            focused: None,
         }
     }
 
@@ -95,10 +97,17 @@ impl Shell {
             .as_array()
             .ok_or_else(|| Error::other("invalid Niri window list"))?;
         self.windows.clear();
+        self.focused = None;
         for item in windows {
             let id = item["id"]
                 .as_u64()
                 .ok_or_else(|| Error::other("missing Niri window ID"))?;
+            if item["is_focused"] == true {
+                self.focused = item["pid"]
+                    .as_u64()
+                    .and_then(|pid| u32::try_from(pid).ok())
+                    .map(|pid| (id, pid));
+            }
             let title = item["title"]
                 .as_str()
                 .or_else(|| item["app_id"].as_str())
@@ -202,7 +211,15 @@ impl Shell {
     pub fn dispatch(&mut self, request: Value) -> io::Result<Value> {
         self.refresh()?;
         match request["name"].as_str() {
-            Some("sys.ui.get_tree") => Ok(self.tree()),
+            Some("sys.ui.get_tree") => {
+                let mut tree = self.tree();
+                if request["arguments"]["widgets"] == true {
+                    if let Some(node) = crate::widget::read(self.focused)? {
+                        tree["nodes"].as_array_mut().unwrap().push(node);
+                    }
+                }
+                Ok(tree)
+            }
             Some("sys.ui.act") => {
                 let args = &request["arguments"];
                 let id = args["node_id"]
@@ -211,11 +228,12 @@ impl Shell {
                 let action = args["action"]
                     .as_str()
                     .ok_or_else(|| Error::other("missing action"))?;
-                self.act(
-                    id,
-                    action,
-                    args["value"].as_str().or_else(|| args["text"].as_str()),
-                )?;
+                let text = args["value"].as_str().or_else(|| args["text"].as_str());
+                if id.starts_with("atspi-") && action == "set_text" {
+                    crate::widget::write(self.focused, id, text)?;
+                } else {
+                    self.act(id, action, text)?;
+                }
                 Ok(json!({"ok":true,"task_request":self.task_request}))
             }
             _ => Err(Error::other("unknown UI operation")),
