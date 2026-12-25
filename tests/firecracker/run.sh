@@ -7,6 +7,7 @@ if ! test -c /dev/kvm || ! test -r /dev/kvm || ! test -w /dev/kvm; then
 fi
 fc=${FIRECRACKER:-firecracker}
 ctl=${VM_FREEZER:-vm-freezer}
+if [ "$(uname -m)" = x86_64 ]; then : "${KERNEL:=build/vmlinux}"; fi
 kernel=$(realpath "${KERNEL:-build/kernel}")
 "$fc" --version
 umask 077

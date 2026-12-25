@@ -1,0 +1,60 @@
+name: Firecracker on Linux KVM
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Require hardware virtualization
+        run: |
+          uname -a
+          lscpu
+          free -h
+          grep -Eqw 'vmx|svm' /proc/cpuinfo
+          test -c /dev/kvm
+          ls -l /dev/kvm
+      - name: Build the x86_64 Bonsai guest and host tools
+        run: |
+          (cat Containerfile; echo 'RUN apk add --no-cache firecracker nodejs') | docker build -t bonsai-kvm -
+          docker run --rm -v "$PWD:/src" bonsai-kvm sh -ec '
+            mkdir -p build
+            JOBS=3 kernel/build-kernel.sh &
+            kernel=$!
+            tools/build-probes.sh
+            tools/build-guest.sh
+            tests/verify-image.sh size
+            tests/verify-image.sh deps
+            target=$(rustc -vV | sed -n "s/^host: //p")
+            cp "$CARGO_TARGET_DIR/$target/release/vm-freezer" build/vm-freezer
+            wait "$kernel"
+          '
+      - name: Cold boot, restore, isolation and rewind
+        run: |
+          mkdir results
+          docker run --rm --network none --device /dev/kvm --cap-drop ALL \
+            --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /dev/kvm)" \
+            -v "$PWD:/src:ro" -v "$PWD/results:/results" \
+            -e VM_FREEZER=/src/build/vm-freezer bonsai-kvm sh -ec '
+              test -r /dev/kvm && test -w /dev/kvm || exit 1
+              cat /proc/loadavg
+              df -T /tmp
+              rc=0
+              node tests/firecracker/benchmark.mjs > /results/boots.jsonl || rc=1
+              node tests/benchmarks/report.mjs /results/boots.jsonl || rc=1
+              firecracker --version
+              sha256sum build/vmlinux build/rootfs.squashfs build/vm-freezer "$(command -v firecracker)"
+              tests/firecracker/run.sh
+              exit "$rc"
+            ' | tee results/verification.txt
+      - name: Retain raw timings including misses
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: firecracker-x86_64
+          path: results/
+          retention-days: 7

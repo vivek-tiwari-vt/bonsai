@@ -46,5 +46,10 @@ while read -r flag; do
 done < "$out/required.config"
 [ "$missing" = 0 ] || exit 1
 make -s -C "$src" -j"${JOBS:-4}" O="$out" "$image"
+# Preserve bzImage for QEMU and expose the uncompressed ELF to Firecracker.
+if [ "$arch" = x86 ] && [ "$target" = build/kernel ]; then
+    cp "$out/vmlinux" build/vmlinux.tmp
+    mv build/vmlinux.tmp build/vmlinux
+fi
 cp "$out/arch/$arch/boot/$image" "$target.tmp"
 mv "$target.tmp" "$target"

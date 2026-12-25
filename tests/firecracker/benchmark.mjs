@@ -1,4 +1,4 @@
-// Native Linux ARM64 only. Never report emulated measurements as hardware timings.
+// Native Linux KVM only. Never report emulated measurements as hardware timings.
 import {execFile, spawn} from "node:child_process";
 import {EventEmitter, once} from "node:events";
 import {
@@ -127,16 +127,16 @@ export async function benchmark(config, emit) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (process.platform !== "linux" || process.arch !== "arm64" ||
+  if (process.platform !== "linux" || !["arm64","x64"].includes(process.arch) ||
       !statSync("/dev/kvm",{throwIfNoEntry:false})?.isCharacterDevice()) {
-    throw Error("Native Firecracker benchmark requires Linux ARM64 and /dev/kvm");
+    throw Error("Native Firecracker benchmark requires Linux ARM64 or x86_64 and /dev/kvm");
   }
   accessSync("/dev/kvm", constants.R_OK | constants.W_OK);
   const env = process.env;
   await benchmark({
     firecracker:env.FIRECRACKER || "firecracker",
     freezer:env.VM_FREEZER || "build/host-target/release/vm-freezer",
-    kernel:realpathSync(env.KERNEL || "build/kernel"),
+    kernel:realpathSync(env.KERNEL || (process.arch === "x64" ? "build/vmlinux" : "build/kernel")),
     image:realpathSync(env.ROOTFS_IMAGE || "build/rootfs.squashfs"),
     boots:Number(env.BOOT_RUNS ?? 100), restores:Number(env.RESTORE_RUNS ?? 20),
   }, row => {
