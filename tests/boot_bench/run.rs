@@ -1,0 +1,157 @@
+//! Cold boot benchmark. Compile on the machine that runs QEMU.
+use std::io::{BufReader, Read, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+use std::{env, thread};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+fn metric(log: &str, prefix: &str) -> Result<u64> {
+    let value = log
+        .lines()
+        .find_map(|line| line.strip_prefix(prefix))
+        .ok_or_else(|| format!("missing {prefix}"))?;
+    Ok(value
+        .split_whitespace()
+        .next()
+        .ok_or("empty metric")?
+        .parse()?)
+}
+
+fn host_rss(pid: u32) -> Result<u64> {
+    if cfg!(target_os = "linux") {
+        return metric(
+            &std::fs::read_to_string(format!("/proc/{pid}/status"))?,
+            "VmRSS:",
+        );
+    }
+    let rss = Command::new("ps")
+        .args(["-o", "rss=", "-p", &pid.to_string()])
+        .output()?;
+    if !rss.status.success() {
+        return Err("ps failed to measure QEMU RSS".into());
+    }
+    Ok(std::str::from_utf8(&rss.stdout)?.trim().parse()?)
+}
+
+fn probe(vm: &mut Child, start: Instant) -> Result<()> {
+    let mut input = vm.stdin.take().unwrap();
+    let output = vm.stdout.take().unwrap();
+    let (send, receive) = mpsc::channel();
+    thread::spawn(move || {
+        for byte in BufReader::new(output).bytes() {
+            if send.send(byte).is_err() {
+                break;
+            }
+        }
+    });
+    let mut log = Vec::new();
+    let mut until = |marker: &[u8]| -> Result<()> {
+        let offset = log.len();
+        let deadline = start + Duration::from_secs(20);
+        while !log[offset..].ends_with(marker) {
+            let byte =
+                receive.recv_timeout(deadline.saturating_duration_since(Instant::now()))??;
+            log.push(byte);
+            if byte == b'\n' {
+                let line = log[..log.len() - 1].rsplit(|&b| b == b'\n').next().unwrap();
+                println!("{}", String::from_utf8_lossy(line).trim_end());
+            }
+            if log.len() > 65536 {
+                return Err("excessive console output".into());
+            }
+        }
+        Ok(())
+    };
+    until(b"agentos# ")?;
+    let boot = start.elapsed();
+    thread::sleep(Duration::from_millis(200));
+    let rss_kib = host_rss(vm.id())?;
+    writeln!(
+        input,
+        "stty -echo; echo; grep -E '^Mem(Total|Available):' /proc/meminfo"
+    )?;
+    until(b"agentos# ")?;
+    writeln!(
+        input,
+        "/bin/sh <<'END_PROBE'\n{}END_PROBE",
+        include_str!("probe.sh")
+    )?;
+    until(b"agentos# ")?;
+    let branches = env::args().any(|arg| arg == "--branches");
+    if branches {
+        writeln!(
+            input,
+            "/bin/sh <<'END_BRANCH'\n{}END_BRANCH",
+            include_str!("../branch_rollback/probe.sh")
+        )?;
+        until(b"BEGIN_RESTORE")?;
+        let restore = Instant::now();
+        until(b"END_RESTORE")?;
+        let elapsed = restore.elapsed();
+        println!("rollback_with_sha256_us={}", elapsed.as_micros());
+        if elapsed >= Duration::from_millis(20) {
+            return Err("rollback with integrity check exceeded 20 ms".into());
+        }
+        until(b"agentos# ")?;
+    }
+    let log = String::from_utf8(log)?;
+    if !log.contains("AGENTOS_PROBE_OK") {
+        return Err("guest checks failed".into());
+    }
+    if branches {
+        if !log.contains("AGENTOS_BRANCH_OK") {
+            return Err("branch checks failed".into());
+        }
+        for (key, expected, limit) in [
+            ("create_us=", 2, 10_000),
+            ("spawn_us=", 1, 25_000),
+            ("discard_us=", 9, 25_000),
+            ("commit_us=", 1, 25_000),
+            ("rollback_us=", 2, 20_000),
+        ] {
+            let mut seen = 0;
+            for line in log.lines() {
+                if let Some(value) = line.trim_start_matches("agentos# ").strip_prefix(key) {
+                    if value.parse::<u64>()? >= limit {
+                        return Err(format!("{key}{value} exceeds budget").into());
+                    }
+                    seen += 1;
+                }
+            }
+            if seen != expected {
+                return Err(format!("unexpected count for {key}").into());
+            }
+        }
+    }
+    let init = metric(&log, "AGENTOS_INIT_US=")?;
+    let total = metric(&log, "MemTotal:")?;
+    let available = metric(&log, "MemAvailable:")?;
+    let used = total
+        .checked_sub(available)
+        .ok_or("invalid memory metrics")?
+        * 1024;
+    println!(
+        "shell_ready_ms={:.3} init_us={init} guest_used_bytes={used} host_rss_kib={rss_kib}",
+        boot.as_secs_f64() * 1000.0
+    );
+    if env::args().any(|arg| arg == "--strict")
+        && (boot > Duration::from_millis(100) || used > 30_000_000 || init >= 15_000)
+    {
+        return Err("Phase 1 budget exceeded (100 ms shell, 30 MB RAM, <15 ms init)".into());
+    }
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let start = Instant::now();
+    let mut vm = Command::new("tests/boot_bench/qemu.sh")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let result = probe(&mut vm, start);
+    let _ = vm.kill();
+    vm.wait()?;
+    result
+}

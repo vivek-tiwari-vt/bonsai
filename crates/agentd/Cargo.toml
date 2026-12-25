@@ -1,0 +1,9 @@
+[package]
+name = "agentd"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+libc = "0.2"
+cow-branch = { path = "../cow-branch" }

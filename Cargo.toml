@@ -1,0 +1,10 @@
+[workspace]
+members = ["crates/agentd", "crates/agentctl", "crates/cow-branch"]
+resolver = "3"
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true

@@ -1,0 +1,8 @@
+[package]
+name = "agentctl"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+cow-branch = { path = "../cow-branch" }

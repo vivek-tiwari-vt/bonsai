@@ -1,0 +1,122 @@
+//! Agent OS guest init. The serial console is a trusted recovery shell.
+mod session;
+use std::ffi::CStr;
+use std::io::{self, Error};
+use std::os::unix::process::CommandExt;
+use std::process::{self, Command};
+use std::time::Instant;
+use std::{fs, ptr};
+
+fn mount(target: &CStr, kind: &CStr, flags: libc::c_ulong, data: &CStr) -> io::Result<()> {
+    // SAFETY: mount borrows the NUL-terminated strings for this call only.
+    let result = unsafe {
+        libc::mount(
+            kind.as_ptr(),
+            target.as_ptr(),
+            kind.as_ptr(),
+            flags,
+            data.as_ptr().cast(),
+        )
+    };
+    if result != 0 {
+        return Err(Error::other(format!(
+            "mount {target:?}: {}",
+            Error::last_os_error()
+        )));
+    }
+    Ok(())
+}
+
+fn setup() -> io::Result<()> {
+    let restricted = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
+    // The kernel mounts devtmpfs before PID 1 to provide /dev/console.
+    mount(c"/proc", c"proc", restricted, c"")?;
+    mount(c"/sys", c"sysfs", restricted, c"")?;
+    fs::create_dir_all("/dev/pts")?;
+    mount(
+        c"/dev/pts",
+        c"devpts",
+        libc::MS_NOSUID | libc::MS_NOEXEC,
+        c"mode=620,ptmxmode=666",
+    )?;
+    mount(c"/sys/fs/cgroup", c"cgroup2", restricted, c"")?;
+    fs::write(
+        "/sys/fs/cgroup/cgroup.subtree_control",
+        "+cpu +memory +pids",
+    )?;
+    mount(c"/run", c"tmpfs", restricted, c"mode=755")?;
+    mount(
+        c"/tmp",
+        c"tmpfs",
+        libc::MS_NOSUID | libc::MS_NODEV,
+        c"mode=1777",
+    )?;
+    cow_branch::init()?;
+    for link in ["lo", "eth0"] {
+        let status = Command::new("/bin/ip")
+            .args(["link", "set", link, "up"])
+            .status()?;
+        if !status.success() {
+            return Err(Error::other(format!("failed to bring up {link}: {status}")));
+        }
+    }
+    Ok(())
+}
+
+fn supervise() -> io::Result<()> {
+    loop {
+        let mut command = Command::new("/bin/sh");
+        // SAFETY: the child only calls setsid and the controlling-terminal ioctl before exec.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY, 0) < 0 {
+                    return Err(Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let shell = command
+            .env_clear()
+            .env("PATH", "/bin:/sbin:/usr/bin:/usr/sbin")
+            .env("HOME", "/workspace")
+            .env("TERM", "vt100")
+            .env("PS1", "agentos# ")
+            .env("PS2", "")
+            .current_dir("/workspace")
+            .arg("-i")
+            .spawn()?;
+        // PID 1 also inherits orphaned grandchildren. Reap them while the shell runs.
+        loop {
+            // SAFETY: wait accepts a null status pointer when the exit code is unused.
+            let pid = unsafe { libc::wait(ptr::null_mut()) };
+            if pid == -1 {
+                let error = Error::last_os_error();
+                if error.kind() != io::ErrorKind::Interrupted {
+                    return Err(error);
+                }
+            } else if pid as u32 == shell.id() {
+                break;
+            }
+        }
+    }
+}
+
+fn main() -> io::Result<()> {
+    match std::env::args_os()
+        .nth(1)
+        .as_deref()
+        .and_then(|arg| arg.to_str())
+    {
+        Some("run") => process::exit(session::run()?),
+        Some("turn") => return session::turn(),
+        Some(_) => return Err(Error::other("usage: agentd run PROGRAM [ARG ...]")),
+        None => {}
+    }
+    if process::id() != 1 {
+        return Err(Error::other("agentd must run as guest PID 1"));
+    }
+    let start = Instant::now();
+    setup()?;
+    println!("AGENTOS_INIT_US={}", start.elapsed().as_micros());
+    supervise()
+}
