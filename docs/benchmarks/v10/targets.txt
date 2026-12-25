@@ -1,0 +1,43 @@
+PASS qemu <100ms 100/100
+PASS qemu end to end <100ms 100/100
+MISS QEMU shell median <30ms 37.205
+MISS qloaded <100ms 0/100
+MISS qloaded end to end <100ms 0/100
+PASS installed <100ms 100/100
+PASS installed end to end <100ms 100/100
+MISS fresh <100ms 81/100
+MISS fresh end to end <100ms 71/100
+MISS loaded <100ms 86/100
+MISS loaded end to end <100ms 80/100
+MISS repeat <100ms 88/100
+MISS repeat end to end <100ms 80/100
+MISS utility <100ms 94/100
+MISS utility end to end <100ms 94/100
+PASS root <100ms 100/100
+MISS root end to end <100ms 99/100
+PASS images <100ms 100/100
+MISS images end to end <100ms 99/100
+PASS base <2MiB 1773568
+PASS stress batches 72/72
+PASS capacity batches 3/3
+MISS isolated true median <0.5ms 0.752
+MISS scheduler 128 quotas <5ms, pause 0ms 48/50, median 2.289ms, max 13.701ms
+PASS scheduler 128 quotas <5ms, pause 100ms 50/50, median 1.204ms, max 4.171ms
+MISS 32 KiB write median >100 MiB/s 42.61
+PASS 120 KiB write median >100 MiB/s 148.68
+MISS 32 KiB read median >100 MiB/s 54.01
+PASS 120 KiB read median >100 MiB/s 169.25
+MISS direct-isolated true median <0.5ms 0.670
+PASS direct-scheduler 128 quotas <5ms, pause 0ms 50/50, median 2.026ms, max 3.874ms
+MISS direct-scheduler 128 quotas <5ms, pause 100ms 47/50, median 1.118ms, max 8.898ms
+MISS direct-32 KiB write median >100 MiB/s 50.87
+PASS direct-120 KiB write median >100 MiB/s 167.13
+MISS direct-32 KiB read median >100 MiB/s 64.93
+PASS direct-120 KiB read median >100 MiB/s 249.65
+MISS direct-repeat 128 quotas <5ms, pause 0ms 49/50, median 2.388ms, max 5.298ms
+MISS direct-repeat 128 quotas <5ms, pause 100ms 48/50, median 1.210ms, max 6.860ms
+PASS KVM host CPU mitigations x64 hardware-kvm
+PASS KVM guest CPU verification x64
+MISS KVM boots <100ms 0/100
+MISS KVM fresh <100ms 0/100
+MISS KVM pressure <100ms 0/100

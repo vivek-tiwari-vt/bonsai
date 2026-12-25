@@ -1,0 +1,39 @@
+Hosted Linux preflight rejections before build and measurement
+
+Run 51826705974
+https://github.com/vivek-tiwari-vt/bonsai/actions/runs/51826705974
+2026-12-25T18:07:37.8348995Z Model name:                              AMD EPYC 9V74 80-Core Processor
+2026-12-25T18:07:37.8398255Z Vulnerability Spec rstack overflow:      Vulnerable: Safe RET, no microcode
+2026-12-25T18:07:37.8399529Z Vulnerability Spec store bypass:         Vulnerable
+2026-12-25T18:07:37.8406609Z Vulnerability Tsa:                       Vulnerable: No microcode
+2026-12-25T18:07:38.6153082Z Error: Unsafe or indeterminate host CPU state for spec_rstack_overflow (Vulnerable: Safe RET, no microcode)
+
+Run 51827984453
+https://github.com/vivek-tiwari-vt/bonsai/actions/runs/51827984453
+2026-12-25T18:18:01.2665360Z Model name:                              AMD EPYC 9V45 96-Core Processor
+2026-12-25T18:18:01.2683701Z Vulnerability Spec rstack overflow:      Vulnerable: Safe RET, no microcode
+2026-12-25T18:18:01.2684197Z Vulnerability Spec store bypass:         Vulnerable
+2026-12-25T18:18:02.1335755Z Error: Unsafe or indeterminate host CPU state for spec_rstack_overflow (Vulnerable: Safe RET, no microcode)
+
+Run 51828044695
+https://github.com/vivek-tiwari-vt/bonsai/actions/runs/51828044695
+2026-12-25T18:18:32.2911590Z Model name:                              AMD EPYC 9V74 80-Core Processor
+2026-12-25T18:18:32.2963960Z Vulnerability Spec rstack overflow:      Vulnerable: Safe RET, no microcode
+2026-12-25T18:18:32.2965490Z Vulnerability Spec store bypass:         Vulnerable
+2026-12-25T18:18:32.2972718Z Vulnerability Tsa:                       Vulnerable: No microcode
+2026-12-25T18:18:33.3890358Z Error: Unsafe or indeterminate host CPU state for spec_rstack_overflow (Vulnerable: Safe RET, no microcode)
+
+Run 51828103863
+https://github.com/vivek-tiwari-vt/bonsai/actions/runs/51828103863
+2026-12-25T18:19:00.7924928Z Model name:                              AMD EPYC 9V45 96-Core Processor
+2026-12-25T18:19:00.7951116Z Vulnerability Spec rstack overflow:      Vulnerable: Safe RET, no microcode
+2026-12-25T18:19:00.7951701Z Vulnerability Spec store bypass:         Vulnerable
+2026-12-25T18:19:01.4937645Z Error: Unsafe or indeterminate host CPU state for spec_rstack_overflow (Vulnerable: Safe RET, no microcode)
+
+Run 51828164165
+https://github.com/vivek-tiwari-vt/bonsai/actions/runs/51828164165
+2026-12-25T18:19:32.6511439Z Model name:                              AMD EPYC 7763 64-Core Processor
+2026-12-25T18:19:32.6541396Z Vulnerability Spec rstack overflow:      Vulnerable: Safe RET, no microcode
+2026-12-25T18:19:32.6542933Z Vulnerability Spec store bypass:         Vulnerable
+2026-12-25T18:19:32.6548105Z Vulnerability Tsa:                       Vulnerable: No microcode
+2026-12-25T18:19:33.5804664Z Error: Unsafe or indeterminate host CPU state for spec_rstack_overflow (Vulnerable: Safe RET, no microcode)

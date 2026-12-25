@@ -1,0 +1,67 @@
+Bonsai v10 checks on 2026-12-25
+Apple M2, 8 GiB, macOS 27.2.1, Node 26.12.1, QEMU 11.2.0 with HVF.
+Linux 6.12.123. ARM guest, scripts and VMM changes through 53f47c2.
+No credentials, live developer accounts or model provider calls in guest tests.
+
+PASS  Rebuilt both ARM kernels, root, optional developer image and fixed launcher.
+      make check including static dependencies, size and Rust formatting.
+      The initial formatting check found a run.rs diff. Formatted and rechecked.
+PASS  Compared the 16 KiB QEMU patch against its two upstream files, linked
+      incrementally, stripped and verified the ad hoc Hypervisor signature.
+      The standard builder now checks the signature before publishing the binary.
+FAIL  make -k -o image -o builder -o developer-image ACCEL=hvf verify verify-http
+      verify-attachments verify-compact verify-codex baselines
+      The first launch after replacing QEMU exceeded 100 ms. The shell took
+      221.908 ms, MCP 220.853 ms, init 254 us and guest RAM 12,562,432 bytes.
+      The launch passed the isolation probes. This attempt is separate from
+      the 900-sample series and counts as a first-launch failure.
+PASS  Same installed executable rechecked with make verify-boot-ram at 42.976 ms.
+      All remaining make targets completed successfully. Includes app, editor,
+      browser and launcher isolation, desktop catalog and detach, workspace
+      persistence, egress, audit, seccomp, cgroups, resource locks, breakers,
+      inference budgets, branch rollback, transfer, indexed search and mixed
+      workflow tests. Pinned offline Codex RPC and multiple disks exercised.
+WARN  Shared Wayland compositor. Glycin reported that Bubblewrap was unavailable.
+      The additional packaged image helper guard passed BONSAI_IMAGE_GUARD_OK.
+      Keep untrusted desktop content in separate VMs.
+PASS  72 application stress batches, 3 x 512 shell jobs, no reported lost events.
+      128 offline Codex app servers completed local RPC. No live model turns here.
+PASS  The host preflight blocked this Mac before build. The authorized external
+      Linux VM lacked /dev/kvm and vmx/svm flags and reported vulnerable CPU states.
+      Its preflight stopped and its original suspended state was restored.
+      No dedicated or native ARM64 KVM timing evidence.
+PASS  Controller and CPU-report fixtures. Reject missing reports, exposed SMT,
+      vulnerable suffixes, and unknown host state in dedicated mode.
+PASS  22874dc, nested x86 KVM run 51826796926 on Xeon 6975P-C. 300 cold commands,
+      60 restores, timeline, clone isolation, RETBleed not affected.
+FAIL  Zero of these 300 cold boots achieved the 100 ms target. The failed workflow
+      preserved every attempt. See rejected-hosts.txt for preflight exclusions.
+PASS  53f47c2, nested x86 KVM run 51828217971 on Xeon 6975P-C. 300 cold commands
+      and 60 restores, timeline, clone isolation, outer and container CPU reports,
+      all 17 inner guest reports. The boot log reports missing PCI configuration
+      space on the MMIO machine. No PCI devices are required in this profile.
+FAIL  0/300 under 100 ms on the final Firecracker run.
+PASS  35 Linux tests including explicit full registry reaping, audit serialization,
+      resource identity checks, private file creation and replacement. Formatting
+      passed. Clippy exited successfully with three existing collapsible-if warnings.
+PASS  TCG smoke, ARM64 Firecracker in emulated KVM, timeline and branch isolation.
+      These runs contribute no hardware timing data.
+PASS  150 compression boots. Indexed fixture with watch exhaustion and recovery.
+      Dependency cache, static skill fixtures, offline Claude Code 2.1.358 as UID
+      1000 and Alpine OCI promotion and rollback. Four local Qwen groups with two
+      slots and 32 requests per group, CPU restoration after model wait.
+PASS  Direct launcher input checks, clock, 100 console transfers and EOF shutdown.
+FAIL  Pressure load setup once failed before the first image-update attempt.
+      Replaced the fixed readiness assumption with a bounded initial wait and
+      compared worker cgroup IDs before and after each run. No boot discarded.
+PASS  Completed 900 primary ARM launches plus two 100-boot copy comparisons.
+      Every pressure series recorded progress from all 128 workers.
+FAIL  Strict deadlines, see targets.txt. Supplemental copy tests missed too.
+PASS  f45707c adds the disposable direct SDK. It rejects persistent, audit file
+      and egress settings. Initial extended verifier needed a diagnostic stream.
+      Added optional console capture and reran the external MCP and launcher
+      assertions. Control readiness and lack of an operator shell were checked.
+PASS  Both transports exercised with real QEMU. A missing executable, cancelled
+      startup, oversized messages and double close were tested separately.
+      Final installed strict, launcher, external MCP, audit, and transfer recheck
+      passed. Eleven ARM build hashes matched after verification.

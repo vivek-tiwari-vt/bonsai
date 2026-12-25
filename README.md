@@ -4,7 +4,7 @@ Bonsai runs agent commands in disposable Linux workspaces. A static Rust init bo
 
 **Experimental software. Use a disposable VM with trusted operators.** Both the serial console and the MCP bridge grant operator control. The ARM launchers omit the network adapter. The x86 QEMU adapter is disconnected. No host directory is mounted in the guest. Workspaces and checkpoints vanish at power-off unless you attach a private workspace disk. Use a separate VM for each trust domain. The developer tools, model data, desktop and test harness are optional.
 
-[Benchmarks and methodology](docs/benchmarks/v9/README.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
+[Benchmarks and methodology](docs/benchmarks/v10/README.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
 
 ## Work with multiple agents
 
@@ -154,7 +154,8 @@ Run the commands below with the selected host accelerator exported. `make verify
 | `make verify-boot-series BOOT_RUNS=100` | One fresh VM per attempt, strict time and memory checks, all samples in `build/boots.jsonl`. Any miss fails the series |
 | `BOOT_INTERVAL_MS=3000 BOOT_RUNS=10 node tests/benchmarks/boot.mjs` | Same checks with a three-second pause between guests. Run after building `build/bench` |
 | `BONSAI_BOOT_TRACE=1 FRESH_INSTALL=1 BOOT_RUNS=30 node tests/benchmarks/boot.mjs` | First launch of each new copy of the signed VMM and root. Requires the updated small HVF build on an APFS Mac. Includes host launch delays |
-| `BONSAI_BOOT_TRACE=1 FRESH_INSTALL=guest BOOT_RUNS=30 node tests/benchmarks/boot.mjs` | Reuse the installed VMM and start each guest from a new APFS copy of the root. Copy time is excluded in both tests |
+| `BONSAI_BOOT_TRACE=1 FRESH_INSTALL=guest BOOT_RUNS=30 node tests/benchmarks/boot.mjs` | Reuse the installed VMM and start each guest from a new APFS copy of the root. The shell clock excludes staging. The end-to-end clock includes it |
+| `FRESH_INSTALL=images BOOT_RUNS=100 node tests/benchmarks/boot.mjs` | Install fresh kernel and root files on every start while keeping the host executable installed |
 | `make verify-prepared-boots BOOT_RUNS=100` | Same checks after a one-time `make prepare-host` that records QEMU, acceleration and image hashes. Saves separate `build/host-profile.json` and `build/boots-prepared.jsonl` |
 | `make verify-branch-rollback` | 500-file destructive recovery and SHA-256 comparison under 20 ms, ten writers, byte diff and promotion |
 | `make verify-zero-trust` | Host unit tests, local TLS fixture, 12 denials, allowed request, kernel events, output canary check |
@@ -178,6 +179,7 @@ Run the commands below with the selected host accelerator exported. `make verify
 | `make verify-http` | Node HTTP client through a granted Unix socket and policy denials |
 | `make verify-compact verify-calibration` | Compact MCP response and a paired desktop token estimate |
 | `make verify-firecracker-nested` | Firecracker branch and restore in emulated ARM64 KVM. Use `make verify-firecracker` on [native ARM64 or x86_64 Linux KVM](docs/kvm.md) |
+| `make benchmark-firecracker-dedicated` | Check the dedicated Linux host and run 300 boots, 60 restores, guest isolation and rewind. Review [KVM prerequisites](docs/kvm.md#dedicated-machine) |
 | `make verify-codex stress-codex` | ARM64 standalone Codex CLI and offline app-server concurrency using the high-capacity image |
 | `make benchmark stress` | Same-kernel image comparisons, cold and warm command latency and multi-worker load |
 | `BULK_QOS=utility node tests/benchmarks/sustained.mjs` | Run strict boots with 128 continuously busy shell jobs in a second guest. Omit `BULK_QOS` outside macOS |
