@@ -15,20 +15,23 @@ fn request(socket: &str, method: &str, path: &str, body: Value) -> io::Result<Va
     let timeout = Some(Duration::from_secs(30));
     stream.set_read_timeout(timeout)?;
     stream.set_write_timeout(timeout)?;
+    // Avoid waking the VMM for each fragment of a formatted HTTP request.
+    let mut message = Vec::with_capacity(512);
     write!(
-        stream,
+        message,
         "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
     )?;
     if method == "GET" {
-        write!(stream, "\r\n")?;
+        message.extend_from_slice(b"\r\n");
     } else {
         let data = body.to_string();
         write!(
-            stream,
+            message,
             "Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{data}",
             data.len()
         )?;
     }
+    stream.write_all(&message)?;
     let mut reader = BufReader::new(stream).take(8192);
     let mut status = String::new();
     reader.read_line(&mut status)?;

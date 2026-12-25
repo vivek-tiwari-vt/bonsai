@@ -1,7 +1,7 @@
 // Protocol fixture only. Never emit its artificial timings as benchmark results.
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdtempSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {benchmark} from "./benchmark.mjs";
 import {requireMitigations,checkGuest} from "./host.mjs";
 
@@ -86,7 +86,10 @@ test("cold and restore samples require console evidence", async () => {
     assert.equal(rows[3].ok,false);
     assert.equal(rows[1].stagedMs, undefined);
     const fresh = [];
+    const original = [statSync(firecracker).mode,statSync(freezer).mode];
     await benchmark({...config, fresh:true, restores:1}, row => fresh.push(row));
+    // A hard link would have changed the source modes during staging.
+    assert.deepEqual([statSync(firecracker).mode,statSync(freezer).mode],original);
     assert.match(fresh[0].error,/MCP readiness/);
     assert.equal(fresh[1].freshInstall,true);
     assert(fresh[1].apiMs >= fresh[1].stagedMs && fresh[1].stagedMs >= fresh[1].diskMs);

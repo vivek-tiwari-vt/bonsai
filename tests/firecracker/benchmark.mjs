@@ -10,6 +10,9 @@ import {checkHost} from "./host.mjs";
 import {fileURLToPath} from "node:url";
 
 const control = promisify(execFile);
+// Request independent copy-on-write files on supporting Linux filesystems.
+// COPYFILE_FICLONE falls back to a full copy, including across mounts.
+const copyFlags = constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE;
 const prompt = "agentos# ";
 const ready = "AGENTOS_MCP_READY";
 
@@ -46,14 +49,14 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
     // the absolute root path, so only the last source's copy survives.
     if (!restore) {
       rmSync(root, {force:true});
-      copyFileSync(image, root, constants.COPYFILE_EXCL);
+      copyFileSync(image, root, copyFlags);
       chmodSync(root, 0o444);
       row.diskMs = elapsed();
       if (fresh) {
         const stage = (source, name, mode) => {
           const destination = dir + "/" + name;
           rmSync(destination, {force:true});
-          copyFileSync(source, destination, constants.COPYFILE_EXCL);
+          copyFileSync(source, destination, copyFlags);
           chmodSync(destination, mode);
           return destination;
         };

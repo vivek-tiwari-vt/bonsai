@@ -34,15 +34,34 @@ const RAW: u32 = 1 << 31;
 const REQUEST: usize = 65536;
 const REPLY: usize = 256 * 1024;
 
-// Private socket only. A count and length-prefixed UTF-8 strings precede
-// the paths JSON on writes. Reads need no paths in the reply.
+// Private socket only. Requests carry paths then optional contents. Replies
+// carry just contents. Validate the entire frame before writing the first file.
+const WRITES: u8 = 0x80;
+
 fn pack(name: &str, value: &Value) -> Option<Vec<u8>> {
-    let items = value.get("contents")?.as_array()?;
-    if !matches!(name, "" | "sys.fs.transfer") || !(1..=64).contains(&items.len()) {
+    let (items, extra): (&[Value], &[Value]) = match name {
+        "" => (value.get("contents")?.as_array()?, &[]),
+        "sys.fs.transfer" => {
+            let paths = value["paths"].as_array()?;
+            let contents = match value.get("contents") {
+                Some(v) => {
+                    let writes = v.as_array()?;
+                    if writes.len() != paths.len() {
+                        return None;
+                    }
+                    writes.as_slice()
+                }
+                None => &[],
+            };
+            (paths, contents)
+        }
+        _ => return None,
+    };
+    if !(1..=64).contains(&items.len()) {
         return None;
     }
     let mut size = 0;
-    for item in items {
+    for item in items.iter().chain(extra) {
         let n = item.as_str()?.len();
         if n > super::LIMIT as usize {
             return None;
@@ -50,72 +69,45 @@ fn pack(name: &str, value: &Value) -> Option<Vec<u8>> {
         size += n;
     }
     // 40 KiB fits the 256 KiB JSON reply cap even with sixfold escaping.
-    // Serialize larger replies normally to enforce the exact encoded limit.
-    if name.is_empty() && size > 40 * 1024 {
+    let len = 1 + 2 * (items.len() + extra.len()) + size;
+    if len > REQUEST || name.is_empty() && size > 40 * 1024 {
         return None;
     }
-    // Reserve the common unescaped paths too, avoiding a full frame copy
-    // when the writer appends the first byte of the JSON array.
-    let paths_size = if name.is_empty() {
-        0
-    } else {
-        let paths = value["paths"].as_array()?;
-        if paths.len() != items.len() {
-            return None;
-        }
-        1 + paths
-            .iter()
-            .map(|p| p.as_str().map_or(0, str::len) + 3)
-            .sum::<usize>()
-    };
-    let mut bytes = Vec::with_capacity(5 + items.len() * 2 + size + paths_size);
-    bytes.extend_from_slice(&[0, 0, 0, 0, items.len() as u8]);
-    for item in items {
+    let count = items.len() as u8 | if extra.is_empty() { 0 } else { WRITES };
+    let mut bytes = Vec::with_capacity(4 + len);
+    bytes.extend_from_slice(&[0, 0, 0, 0, count]);
+    for item in items.iter().chain(extra) {
         let text = item.as_str()?.as_bytes();
         bytes.extend_from_slice(&(text.len() as u16).to_le_bytes());
         bytes.extend_from_slice(text);
     }
-    if !name.is_empty() {
-        serde_json::to_writer(&mut bytes, &value["paths"]).ok()?;
-        if bytes.len() > REQUEST + 4 {
-            return None;
-        }
-    }
     Some(bytes)
 }
 
-fn unpack(bytes: &[u8], limit: usize) -> Result<Value> {
+fn unpack(bytes: &[u8], limit: usize) -> Result<(usize, Vec<&str>)> {
     let invalid = || Error::other("invalid transfer frame");
-    let (&count, mut rest) = bytes.split_first().ok_or_else(invalid)?;
-    if !(1..=64).contains(&count) {
+    let (&tag, mut rest) = bytes.split_first().ok_or_else(invalid)?;
+    let count = (tag & !WRITES) as usize;
+    let writes = tag & WRITES != 0;
+    if !(1..=64).contains(&count) || (writes && limit != REQUEST) {
         return Err(invalid());
     }
-    let mut contents = Vec::with_capacity(count as usize);
-    let mut size = 0;
-    for _ in 0..count {
+    let n = if writes { 2 * count } else { count };
+    let mut items = Vec::with_capacity(n);
+    for _ in 0..n {
         let (prefix, data) = rest.split_first_chunk::<2>().ok_or_else(invalid)?;
         let len = u16::from_le_bytes(*prefix) as usize;
         if len > super::LIMIT as usize {
             return Err(invalid());
         }
         let (text, tail) = data.split_at_checked(len).ok_or_else(invalid)?;
-        contents.push(Value::from(
-            std::str::from_utf8(text).map_err(Error::other)?,
-        ));
-        size += len;
+        items.push(std::str::from_utf8(text).map_err(Error::other)?);
         rest = tail;
     }
-    let mut args = serde_json::json!({});
-    args["contents"] = Value::Array(contents);
-    if limit == REQUEST {
-        args["paths"] = serde_json::from_slice(rest)?;
-        Ok(Value::Array(vec![Value::from("sys.fs.transfer"), args]))
-    } else if rest.is_empty() && size <= 40 * 1024 {
-        args["bytes"] = Value::from(size);
-        Ok(args)
-    } else {
-        Err(invalid())
+    if !rest.is_empty() || (limit == REPLY && bytes.len() - 1 - 2 * n > 40 * 1024) {
+        return Err(invalid());
     }
+    Ok((count, items))
 }
 
 fn send(socket: &mut UnixStream, name: &str, value: &Value) -> Result<()> {
@@ -138,7 +130,7 @@ fn send(socket: &mut UnixStream, name: &str, value: &Value) -> Result<()> {
     socket.write_all(&bytes)
 }
 
-fn receive(socket: &mut UnixStream, limit: usize) -> Result<Value> {
+fn receive(socket: &mut UnixStream, limit: usize) -> Result<(bool, Vec<u8>)> {
     let mut header = [0; 4];
     socket.read_exact(&mut header)?;
     let header = u32::from_le_bytes(header);
@@ -148,10 +140,18 @@ fn receive(socket: &mut UnixStream, limit: usize) -> Result<Value> {
     }
     let mut bytes = vec![0; size];
     socket.read_exact(&mut bytes)?;
-    if header & RAW != 0 {
-        return unpack(&bytes, limit);
+    Ok((header & RAW != 0, bytes))
+}
+
+fn response(socket: &mut UnixStream) -> Result<Value> {
+    let (raw, bytes) = receive(socket, REPLY)?;
+    if !raw {
+        return Ok(serde_json::from_slice(&bytes)?);
     }
-    Ok(serde_json::from_slice(&bytes)?)
+    let (count, items) = unpack(&bytes, REPLY)?;
+    let mut args = serde_json::json!({"bytes":bytes.len()-1-2*count});
+    args["contents"] = Value::Array(items.into_iter().map(Value::from).collect());
+    Ok(args)
 }
 
 impl Worker {
@@ -200,7 +200,7 @@ pub fn reusing(name: &str, args: &Value) -> Result<Value> {
         }
         let worker = slot.as_mut().unwrap();
         let result =
-            send(&mut worker.socket, name, args).and_then(|_| receive(&mut worker.socket, REPLY));
+            send(&mut worker.socket, name, args).and_then(|_| response(&mut worker.socket));
         worker.last = Instant::now();
         if result.is_err() {
             // Don't replay a write when a reply was lost.
@@ -220,7 +220,7 @@ pub(super) fn serve(root: &Path) -> Result<Value> {
     socket.set_write_timeout(Some(Duration::from_secs(30)))?;
     let mut index = None;
     loop {
-        let request = match receive(&mut socket, REQUEST) {
+        let (raw, bytes) = match receive(&mut socket, REQUEST) {
             Err(e)
                 if matches!(
                     e.kind(),
@@ -233,10 +233,17 @@ pub(super) fn serve(root: &Path) -> Result<Value> {
             }
             other => other?,
         };
-        let reply = match request[0].as_str() {
-            Some("sys.fs.context") => context::request(root, &request[1], Some(&mut index)),
-            Some("sys.fs.transfer") => context::transfer(root, &request[1]),
-            _ => Err(Error::other("unsupported workspace request")),
+        let reply = if raw {
+            let (count, items) = unpack(&bytes, REQUEST)?;
+            let (paths, contents) = items.split_at(count);
+            context::transfer_batch(root, paths, (!contents.is_empty()).then_some(contents))
+        } else {
+            let request: Value = serde_json::from_slice(&bytes)?;
+            match request[0].as_str() {
+                Some("sys.fs.context") => context::request(root, &request[1], Some(&mut index)),
+                Some("sys.fs.transfer") => context::transfer(root, &request[1]),
+                _ => Err(Error::other("unsupported workspace request")),
+            }
         };
         let value = reply.unwrap_or_else(|e| serde_json::json!({"error":e.to_string()}));
         send(&mut socket, "", &value)?;
@@ -248,13 +255,24 @@ fn private_transfer_frames_preserve_bytes_and_bounds() {
     let (mut a, mut b) = UnixStream::pair().unwrap();
     let value = serde_json::json!({"paths":["a","b"],"contents":["", "x\n€\0"]});
     send(&mut a, "sys.fs.transfer", &value).unwrap();
+    let (raw, bytes) = receive(&mut b, REQUEST).unwrap();
+    assert!(raw);
     assert_eq!(
-        receive(&mut b, REQUEST).unwrap(),
-        serde_json::json!(["sys.fs.transfer", value])
+        unpack(&bytes, REQUEST).unwrap(),
+        (2, vec!["a", "b", "", "x\n€\0"])
     );
+    assert!(unpack(&bytes, REPLY).is_err());
+    for n in 0..bytes.len() {
+        assert!(unpack(&bytes[..n], REQUEST).is_err());
+    }
+    let paths = serde_json::json!({"paths":["a","b"]});
+    send(&mut a, "sys.fs.transfer", &paths).unwrap();
+    let (raw, bytes) = receive(&mut b, REQUEST).unwrap();
+    assert!(raw);
+    assert_eq!(unpack(&bytes, REQUEST).unwrap(), (2, vec!["a", "b"]));
     let reply = serde_json::json!({"contents":value["contents"],"bytes":6});
     send(&mut a, "", &reply).unwrap();
-    assert_eq!(receive(&mut b, REPLY).unwrap(), reply);
+    assert_eq!(response(&mut b).unwrap(), reply);
     for malformed in [
         &[0][..],
         &[65],
@@ -273,8 +291,10 @@ fn bounded_frames_cannot_mix_transfer_and_search() {
     let (mut a, mut b) = UnixStream::pair().unwrap();
     let value = serde_json::json!({"query":"x\ny"});
     send(&mut a, "sys.fs.context", &value).unwrap();
+    let (raw, bytes) = receive(&mut b, REQUEST).unwrap();
+    assert!(!raw);
     assert_eq!(
-        receive(&mut b, 65536).unwrap(),
+        serde_json::from_slice::<Value>(&bytes).unwrap(),
         serde_json::json!(["sys.fs.context", value])
     );
     a.write_all(&65537u32.to_le_bytes()).unwrap();

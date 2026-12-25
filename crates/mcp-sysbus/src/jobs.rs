@@ -9,6 +9,7 @@ use breaker::{Breaker, Stream};
 use memory::{Budget, Profile};
 use resources::Resources;
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Error, ErrorKind, PipeReader, Read};
@@ -16,12 +17,14 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixDatagram;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const CAP: usize = 8192;
 type Output = Arc<Mutex<Stream>>;
+type Streams = [(PipeReader, Output); 2];
 
 fn exit_event(child: &Child) -> Option<OwnedFd> {
     #[cfg(target_os = "linux")]
@@ -50,7 +53,7 @@ fn wait_for_exit(event: &OwnedFd) -> bool {
     unsafe { libc::poll(&mut watch, 1, 20) >= 0 }
 }
 
-fn drain(mut streams: [(PipeReader, Output); 2], repeat: u64) {
+fn drain(mut streams: Streams, repeat: u64) {
     let mut watch = streams.each_ref().map(|(pipe, _)| libc::pollfd {
         fd: pipe.as_raw_fd(),
         events: libc::POLLIN,
@@ -78,6 +81,76 @@ fn drain(mut streams: [(PipeReader, Output); 2], repeat: u64) {
     }
 }
 
+// Cache only an idle thread, never a pipe, buffer, breaker or command.
+// Concurrent sessions and commands that outlive their caller keep their reader.
+thread_local! {
+    static IDLE_READER: Cell<Option<Reader>> = const { Cell::new(None) };
+}
+
+struct Reader {
+    input: SyncSender<(Streams, u64)>,
+    done: Receiver<()>,
+}
+
+impl Reader {
+    fn start(streams: Streams, repeat: u64) -> Result<Self> {
+        let reader = if let Some(reader) = IDLE_READER.take() {
+            reader
+        } else {
+            let (input, tasks) = sync_channel(1);
+            let (complete, done) = sync_channel(1);
+            thread::Builder::new()
+                .stack_size(64 * 1024)
+                .spawn(move || {
+                    for (streams, repeat) in tasks {
+                        drain(streams, repeat);
+                        if complete.send(()).is_err() {
+                            break;
+                        }
+                    }
+                })?;
+            Self { input, done }
+        };
+        reader
+            .input
+            .send((streams, repeat))
+            .map_err(|_| Error::other("output reader unavailable"))?;
+        Ok(reader)
+    }
+
+    fn finish(self) {
+        if self.done.recv().is_ok() {
+            IDLE_READER.set(Some(self));
+        }
+    }
+}
+
+#[test]
+fn only_finished_readers_are_reused_with_fresh_output() {
+    use std::io::Write;
+    let start = || {
+        let (out, write) = std::io::pipe().unwrap();
+        let (err, _) = std::io::pipe().unwrap();
+        let output = Output::default();
+        let reader = Reader::start([(out, output.clone()), (err, Output::default())], 2).unwrap();
+        assert!(IDLE_READER.take().is_none());
+        (reader, write, output)
+    };
+    let (first, mut open, held) = start();
+    for bytes in [b"old\nold\n".as_slice(), b"new", b""] {
+        let (reader, mut pipe, output) = start();
+        pipe.write_all(bytes).unwrap();
+        drop(pipe);
+        reader.finish();
+        assert_eq!(output.lock().unwrap().tail, bytes);
+        IDLE_READER.set(Some(IDLE_READER.take().unwrap()));
+    }
+    open.write_all(b"independent").unwrap();
+    drop(open);
+    first.finish();
+    assert_eq!(held.lock().unwrap().tail, b"independent");
+}
+
 struct Job {
     // A synchronous caller can be asleep when another client reaps this job.
     // Keep its result available across registry unlocks until the caller returns.
@@ -90,7 +163,7 @@ struct Job {
     profile: Option<Profile>,
     output: Output,
     error: Output,
-    reader: Option<thread::JoinHandle<()>>,
+    reader: Option<Reader>,
     idle: Duration,
     last: Instant,
     status: Option<ExitStatus>,
@@ -103,13 +176,9 @@ impl Job {
         if self.status.is_some() {
             return;
         }
-        // agentd owns both pipes until it exits. The reader completion flag
-        // avoids a waitpid syscall per active session on every monitor tick.
-        if self
-            .reader
-            .as_ref()
-            .is_none_or(thread::JoinHandle::is_finished)
-        {
+        // The reader holds the only other reference until both streams close.
+        // Avoid a waitpid syscall per active session on every monitor tick.
+        if Arc::strong_count(&self.output) == 1 {
             let _ = self.update();
             // A failed pipe reader can finish before a still-running child.
             if self.status.is_some() {
@@ -141,7 +210,7 @@ impl Job {
                     profile.finish();
                 }
                 if let Some(reader) = self.reader.take() {
-                    let _ = reader.join();
+                    reader.finish();
                 }
             }
         }
@@ -250,9 +319,7 @@ impl Job {
         let (err, stderr) = std::io::pipe()?;
         let (output, error) = (Output::default(), Output::default());
         let streams = [(out, output.clone()), (err, error.clone())];
-        let reader = thread::Builder::new()
-            .stack_size(64 * 1024)
-            .spawn(move || drain(streams, breaker.repeat))?;
+        let reader = Reader::start(streams, breaker.repeat)?;
         let child = cmd.stdout(stdout).stderr(stderr).spawn()?;
         Ok(Self {
             retained: Arc::new(()),

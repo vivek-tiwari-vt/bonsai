@@ -2,43 +2,55 @@
 pub(super) mod indexed;
 use super::{open, parent_dir, read, resolve, split, write};
 use serde_json::{Value, json};
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::fs::{self, File};
 use std::io::{Error, Read, Result};
 use std::os::fd::AsRawFd;
 use std::path::Path;
 
 pub(super) fn transfer(root: &Path, args: &Value) -> Result<Value> {
-    let paths = args["paths"]
-        .as_array()
-        .filter(|items| (1..=64).contains(&items.len()) && items.iter().all(Value::is_string))
-        .ok_or_else(|| Error::other("expected 1 to 64 paths"))?;
-    let writes = args
-        .get("contents")
-        .map(|contents| {
-            contents
-                .as_array()
-                .filter(|items| items.len() == paths.len() && items.iter().all(Value::is_string))
-                .ok_or_else(|| Error::other("one string per path required"))
-        })
-        .transpose()?;
+    fn strings(value: &Value) -> Result<Vec<&str>> {
+        value
+            .as_array()
+            .filter(|items| (1..=64).contains(&items.len()))
+            .and_then(|items| items.iter().map(Value::as_str).collect())
+            .ok_or_else(|| Error::other("expected 1 to 64 strings"))
+    }
+    let paths = strings(&args["paths"])?;
+    let writes = args.get("contents").map(strings).transpose()?;
+    transfer_batch(root, &paths, writes.as_deref())
+}
+
+pub(super) fn transfer_batch(
+    root: &Path,
+    paths: &[&str],
+    writes: Option<&[&str]>,
+) -> Result<Value> {
+    if !(1..=64).contains(&paths.len()) || writes.is_some_and(|items| items.len() != paths.len()) {
+        return Err(Error::other("one string per path required"));
+    }
     let mut contents = Vec::with_capacity(if writes.is_some() { 0 } else { paths.len() });
     let mut bytes = 0;
     // Pin only the most recent parent, just for this isolated request. Never
     // cache file descriptors for leaves, which earlier writes may replace.
     let mut pinned: Option<(&Path, File)> = None;
+    let mut name = Vec::with_capacity(256);
     for (i, path) in paths.iter().enumerate() {
-        let (dir, leaf) = split(path.as_str().unwrap())?;
+        let (dir, leaf) = split(path)?;
+        name.clear();
+        name.extend_from_slice(leaf);
+        name.push(0);
+        let leaf = CStr::from_bytes_with_nul(&name).map_err(Error::other)?;
         let parent = match &pinned {
             Some((last, fd)) if *last == dir => fd,
             _ => &pinned.insert((dir, parent_dir(root, dir)?)).1,
         };
         if let Some(values) = writes {
-            let data = values[i].as_str().unwrap().as_bytes();
-            write(parent, &leaf, data)?;
+            let data = values[i].as_bytes();
+            write(parent, leaf, data)?;
             bytes += data.len();
         } else {
-            let content = read(&open(parent, &leaf, libc::O_RDONLY)?)?;
+            let content = read(&open(parent, leaf, libc::O_RDONLY)?)?;
             bytes += content.len();
             if bytes > 128 * 1024 {
                 return Err(Error::other("batch exceeds 128 KiB"));

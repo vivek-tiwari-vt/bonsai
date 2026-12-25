@@ -129,17 +129,17 @@ fn parent_dir(root: &Path, path: &Path) -> Result<File> {
     Ok(dir)
 }
 
-fn split(path: &str) -> Result<(&Path, CString)> {
+fn split(path: &str) -> Result<(&Path, &[u8])> {
     let path = Path::new(path);
     match (path.parent(), path.file_name()) {
-        (Some(dir), Some(leaf)) => Ok((dir, CString::new(leaf.as_encoded_bytes())?)),
+        (Some(dir), Some(leaf)) => Ok((dir, leaf.as_encoded_bytes())),
         _ => Err(Error::other("expected relative workspace file")),
     }
 }
 
 fn resolve(root: &Path, path: &str) -> Result<(File, CString)> {
     let (dir, leaf) = split(path)?;
-    Ok((parent_dir(root, dir)?, leaf))
+    Ok((parent_dir(root, dir)?, CString::new(leaf)?))
 }
 
 fn read(mut file: &File) -> Result<String> {

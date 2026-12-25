@@ -62,6 +62,8 @@ if [ "$arch" = x86 ] && [ "$target" = build/kernel ]; then
     # Call-depth tracking decodes and patches call sites during early boot.
     # Use the kernel's speed setting for that path without changing mitigation policy.
     set -- CFLAGS_callthunks.o=-O2 CFLAGS_alternative.o=-O2 CFLAGS_insn.o=-O2 "$@"
+    # Ftrace walks the syscall metadata and resolves each symbol at boot.
+    set -- CFLAGS_trace_syscalls.o=-O2 CFLAGS_kallsyms.o=-O2 "$@"
 fi
 make -s -C "$src" -j"${JOBS:-4}" O="$out" "$@"
 # Preserve bzImage for QEMU and expose the uncompressed ELF to Firecracker.
