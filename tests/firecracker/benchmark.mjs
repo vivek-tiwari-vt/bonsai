@@ -2,7 +2,7 @@
 import {execFile, spawn} from "node:child_process";
 import {EventEmitter, once} from "node:events";
 import {
-  accessSync, chmodSync, constants, copyFileSync, mkdtempSync,
+  accessSync, chmodSync, closeSync, constants, copyFileSync, mkdtempSync, openSync, writeSync,
   realpathSync, rmSync, statSync, watch,
 } from "node:fs";
 import {promisify} from "node:util";
@@ -26,6 +26,14 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
   const timer = setTimeout(() => stop(Error("VM timed out")), 30000);
   const watcher = watch(dir, () => events.emit("change"));
   watcher.on("error", stop);
+  // Match the clone test's RDWR serial FIFO on Linux. One private input per
+  // restore keeps late bytes from a stopped VM out of the next measurement.
+  const fifo = restore && process.platform === "linux" ? socket + ".in" : null;
+  let input;
+  const send = line => {
+    if (input === undefined) vm.stdin.write(line);
+    else if (writeSync(input, line) !== Buffer.byteLength(line)) throw Error("Short serial write");
+  };
   const start = performance.now();
   const elapsed = () => performance.now() - start;
   let vm, closed, output = "", diagnostic = "";
@@ -54,13 +62,17 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
         row.stagedMs = elapsed();
       }
     }
-    vm = spawn(firecracker, ["--api-sock", socket]);
+    if (fifo) {
+      await control("mkfifo", [fifo], options);
+      input = openSync(fifo, "r+");
+    }
+    vm = spawn(firecracker, ["--api-sock", socket], {stdio:[input ?? "pipe", "pipe", "pipe"]});
     closed = new Promise(resolve => vm.once("close", code => {
       stop(Error("Firecracker exited: " + code));
       resolve();
     }));
     vm.on("error", stop);
-    vm.stdin.on("error", stop);
+    vm.stdin?.on("error", stop);
     vm.stderr.on("data", data => { diagnostic = (diagnostic + data).slice(-512); });
     vm.stdout.on("data", data => {
       output += data;
@@ -80,11 +92,11 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
       // A 204 only acknowledges the API call. Confirm the restored UART and
       // shell are consuming input before sending the state verification.
       output = "";
-      vm.stdin.write("\n");
-      await wait(() => output.includes(prompt));
+      send('echo FC_"ACTIVE"\n');
+      await wait(() => output.includes("FC_ACTIVE") && output.includes(prompt));
       row.promptMs = elapsed();
       output = "";
-      vm.stdin.write('test "$claim" = retained && test "$(cat /workspace/probe)" = seed && ' +
+      send('test "$claim" = retained && test "$(cat /workspace/probe)" = seed && ' +
         'test "$(agentd run id -u)" = 1000 && echo FC_"RESTORED"\n');
       await wait(() => output.includes("FC_RESTORED"));
       row.commandMs = elapsed();
@@ -95,7 +107,7 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
       if (!row.mcpMs || output.indexOf(ready) > output.indexOf(prompt)) throw Error("Missing MCP readiness");
       row.ok = row.shellMs < 100;
       output = "";
-      vm.stdin.write('test -S /run/agentos/mcp.sock && test "$(agentd run id -u)" = 1000 && ' +
+      send('test -S /run/agentos/mcp.sock && test "$(agentd run id -u)" = 1000 && ' +
         'claim=retained && echo seed > /workspace/probe && echo FC_"SEEDED"\n');
       await wait(() => output.includes("FC_SEEDED") && output.includes(prompt));
       row.commandMs = elapsed();
@@ -118,6 +130,7 @@ async function attempt({firecracker, freezer, kernel, image, fresh}, dir, row, c
     watcher.close();
     vm?.kill("SIGKILL");
     await closed;
+    if (input !== undefined) closeSync(input);
   }
   return true;
 }

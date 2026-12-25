@@ -22,7 +22,7 @@ test("cold and restore samples require console evidence", async () => {
       process.stdin.on("data", data => {
         const command = data.toString();
         process.stdout.write(command);
-        if (state === "restore" && command === "\\n") process.stdout.write("agentos# ");
+        if (state === "restore" && command.includes("ACTIVE")) process.stdout.write("FC_ACTIVE\\nagentos# ");
         if (command.includes("claim=retained") && state === "start") process.stdout.write("FC_SEEDED\\nagentos# ");
         if (command.includes("claim") && state === "restore" && process.argv[3].endsWith("restore1.sock")) {
           process.stdout.write("FC_RESTORED\\n");
