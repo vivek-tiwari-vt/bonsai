@@ -44,6 +44,18 @@ for (const VMM_COPY of ["0","1"]) {
     }
     env.BONSAI_SOURCE_BONSAI_HVF=dir+"/link";
     assert.match(run().stderr,/expected a regular install source/);
+
+    // A successful advisory read must never stand in for image validation.
+    delete env.BONSAI_SOURCE_BONSAI_HVF;
+    delete env.BONSAI_SOURCE_KERNEL;
+    env.BONSAI_HVF=dir+"/BONSAI_HVF";
+    env.BONSAI_SOURCE_ROOTFS_IMAGE=dir+"/invalid";
+    env.ROOTFS_IMAGE=dir+"/new-root";
+    writeFileSync(env.BONSAI_SOURCE_ROOTFS_IMAGE,"invalid");
+    const corrupt=run();
+    assert.equal(corrupt.status,1);
+    assert.match(corrupt.stderr,/staged=1 .*\n[\s\S]*invalid root/);
+    assert.doesNotMatch(corrupt.stdout,/AGENTOS_MCP_READY|agentos# /);
   } finally {
     rmSync(dir,{recursive:true,force:true});
   }

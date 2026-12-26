@@ -2,6 +2,10 @@
 
 ## Current Status
 
+Use `dev` for development and integration. Keep verified work together on `origin/dev`. Leave `main` for releases.
+
+**[v14 cold boots](docs/benchmarks/v14/README.md).** The direct installer issues bounded read hints during staging. Unchanged rebuilds preserve the runner inode. Under 128-worker load, full fresh installs met 384/400 total deadlines, including 188/200 with default settings. Five exceeded 100 ms before VMM entry. New images with the installed launcher met 100/100. The strict deadline remains open. Replay with `node tests/benchmarks/targets.mjs docs/benchmarks/v14 --fixture-boots`. Preserve the first launch and all late samples. Measure future launcher changes against a concurrent control using the same workload.
+
 Read [security verification](docs/security-best-practices-report.md) before selecting a host. [The v13 ARM64 checks and timings](docs/benchmarks/v13/README.md) supersede the corresponding [v12 catalog](docs/features-and-benchmarks.md) entries. ARM64 PID 1 now rejects incomplete or missing CPU protections before opening disks or services. On the tested Mac, all three HVF profiles stopped by default. Use `make verify-arm-emulated` on the ARM builder for a positive check. PID 1 and a worker after exec both reported forced store-bypass mitigation. Use `BONSAI_TRUSTED_FIXTURE=1` only for an individual disposable test with synthetic data. Never use this exception for hardware qualification.
 
 - **v13 load tests.** ARM64 base 1,794,048 bytes. Direct HVF overlaps vCPU setup with loading and validation. All six loaded series kept 128 workers active. Full fresh installs hit 343/400 total deadlines across four variants. The two default series hit 172/200. New kernel and root files with an installed launcher hit 99/100. Installed files hit 98/100. Nineteen fresh launches took at least 100 ms just to enter the VMM. No consistent first-launch guarantee. Keep trusted-fixture results separate from qualified CPU evidence.

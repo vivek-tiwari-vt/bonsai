@@ -187,7 +187,15 @@ verify-branch-rollback: FLAGS = --branches
 verify-mcp: FLAGS = --mcp
 build/bench: tests/boot_bench/run.rs tests/boot_bench/hvf.args tests/boot_bench/probe.sh tests/boot_bench/cpu.sh tests/branch_rollback/probe.sh tests/security_redteam/probe.sh tests/mcp/probe.sh tests/desktop/probe.sh tests/models/probe.sh tests/compat/probe.sh tests/compat/wine-probe.sh
 	mkdir -p build
-	$(RUSTC) --edition 2024 -C opt-level=s -C strip=symbols $< -o $@
+	# Keep the installed runner when a rebuild produces identical bytes.
+	@set -eu; dir=$$(mktemp -d build/bench.XXXXXXXX); \
+	    trap 'rm -f "$$dir/bench"; rmdir "$$dir"' EXIT; \
+	    $(RUSTC) --edition 2024 -C opt-level=s -C strip=symbols $< -o "$$dir/bench"; \
+	    if test -f "$@" && test -x "$@" && ! test -L "$@" && cmp -s "$$dir/bench" "$@"; then \
+	        touch "$@"; \
+	    else \
+	        mv "$$dir/bench" "$@"; \
+	    fi
 
 ifeq ($(ACCEL),tcg)
 smoke verify-boot-ram verify-branch-rollback verify-mcp: all

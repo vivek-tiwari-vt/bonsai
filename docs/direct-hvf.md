@@ -25,6 +25,11 @@ The benchmark clock starts immediately before launching the host process.
 The separate `stageMs` value covers directory setup and copying inside the
 Rust launcher. It uses Darwin [copyfile](https://github.com/apple-oss-distributions/copyfile/blob/main/copyfile.c)
 with exclusive destinations and forced [clones](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/clonefile.2).
+For a staged direct HVF launch, the installer also requests asynchronous
+reads of up to 8 MiB per new file with Darwin `F_RDADVISE`. These requests
+are inside the total timer. The launcher still reads and validates both
+images, including when the filesystem ignores the advisory request.
+Existing files, QEMU and ordinary invocations of `build/direct-hvf` skip this step.
 `VMM_COPY=1 FRESH_INSTALL=1` copies only the executable conventionally
 and still clones both images. The staging test checks distinct files,
 contents, modes, signature validity and rejection of symlinks and existing

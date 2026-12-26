@@ -1,5 +1,7 @@
 # Bonsai
 
+Development and integration happen on [`dev`](https://github.com/vivek-tiwari-vt/bonsai/tree/dev). Use `main` for releases. See the [latest cold boot results](docs/benchmarks/v14/README.md).
+
 Bonsai runs agent commands in disposable Linux workspaces. A static Rust init boots a read-only SquashFS image. Commands run as UID 1000 in separate cgroups and private mount, PID, IPC and network namespaces. An operator can checkpoint a workspace, compare competing edits and promote one branch. A detachable Wayland desktop exposes a command bar and window controls through MCP.
 
 **Experimental software. Use a disposable VM with trusted operators.** Both the serial console and the MCP bridge grant operator control. The ARM launchers omit the network adapter. The x86 QEMU adapter is disconnected. No host directory is mounted in the guest. Workspaces and checkpoints vanish at power-off unless you attach a private workspace disk. Use a separate VM for each trust domain. The developer tools, model data, desktop and test harness are optional.

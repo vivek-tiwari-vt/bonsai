@@ -315,6 +315,42 @@ unsafe extern "C" {
     fn pthread_set_qos_class_self_np(class: u32, relative_priority: i32) -> i32;
     fn clock_gettime_nsec_np(clock: u32) -> u64;
     fn copyfile(src: *const i8, dst: *const i8, state: *mut std::ffi::c_void, flags: u32) -> i32;
+    fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+}
+
+// Overlap APFS reads of the new files with process startup. This runs inside
+// the install timer and never executes the VMM or changes its validation.
+#[cfg(target_os = "macos")]
+fn advise_staged(path: &std::ffi::OsStr) {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    // Darwin sys/fcntl.h
+    #[repr(C)]
+    struct ReadAdvice {
+        offset: i64,
+        count: i32,
+    }
+    const O_NOFOLLOW: i32 = 0x100;
+    const O_NONBLOCK: i32 = 4;
+    const F_RDADVISE: i32 = 44;
+    let Ok(file) = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NOFOLLOW | O_NONBLOCK)
+        .open(path)
+    else {
+        return;
+    };
+    let Ok(meta) = file.metadata() else { return };
+    if !meta.is_file() || meta.len() == 0 {
+        return;
+    }
+    let hint = ReadAdvice {
+        offset: 0,
+        count: meta.len().min(8 << 20) as i32,
+    };
+    // SAFETY: F_RDADVISE copies this radvisory during the call. A refused
+    // hint leaves the ordinary synchronous reads in the VMM unchanged.
+    unsafe { fcntl(file.as_raw_fd(), F_RDADVISE, &hint as *const ReadAdvice) };
 }
 
 // Preserve data, mode, ACLs and extended attributes without launching cp.
@@ -332,11 +368,8 @@ fn stage() -> Result<()> {
             return Err("expected a regular install source".into());
         }
         let src = CString::new(source.as_bytes())?;
-        let dst = CString::new(
-            env::var_os(key)
-                .ok_or("missing clone destination")?
-                .as_bytes(),
-        )?;
+        let destination = env::var_os(key).ok_or("missing clone destination")?;
+        let dst = CString::new(destination.as_bytes())?;
         // Darwin copyfile.h. Never overwrite or follow an existing destination.
         const ALL: u32 = 0xf;
         const EXCL: u32 = 1 << 17;
@@ -348,6 +381,9 @@ fn stage() -> Result<()> {
         // SAFETY: Both paths are NUL terminated. Null selects default copy state.
         if unsafe { copyfile(src.as_ptr(), dst.as_ptr(), std::ptr::null_mut(), flags) } != 0 {
             return Err(std::io::Error::last_os_error().into());
+        }
+        if env::var_os("BONSAI_HVF").is_some() && key != "QEMU" {
+            advise_staged(&destination);
         }
         count += 1;
     }
