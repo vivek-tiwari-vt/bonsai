@@ -52,9 +52,13 @@ set +e
     "$FIRECRACKER" --version
     sha256sum -- "$KERNEL" "$ROOTFS_IMAGE" "$VM_FREEZER" "$FIRECRACKER"
     FC_BOOT_PROFILE=1 tests/firecracker/run.sh
-    if [ "$(uname -m)" = x86_64 ]; then
+    if [ "$1" = --dedicated ]; then
+        node tests/firecracker/host.mjs --dedicated --guest-log "$results/verification.txt"
+        node tests/firecracker/host.mjs --dedicated > "$results/host-final.json"
+        cmp "$results/host.json" "$results/host-final.json"
+    else
         node tests/firecracker/host.mjs --guest-log "$results/verification.txt"
-        if [ "$1" = --hosted ]; then
+        if [ "$(uname -m)" = x86_64 ]; then
             export FC_RAM_ROOT=1
             run_series ram-pressure 121 sh tests/firecracker/pressure.sh
             unset FC_RAM_ROOT

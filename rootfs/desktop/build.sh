@@ -46,16 +46,16 @@ if [ -x "$stage/usr/bin/niri" ]; then
 else
     echo '[{"name":"Terminal","kind":"native","target":"/usr/bin/bonsai-terminal"}]' > "$stage/etc/bonsai/apps.json"
 fi
-if [ -d "$stage/usr/libexec/glycin-loaders" ]; then
-    # The guest disables user namespaces, so never rely on bubblewrap fallback.
+if [ "$output" = build/desktop.squashfs ] || [ -d "$stage/usr/libexec/glycin-loaders" ] ||
+    [ -d "$stage/usr/share/glycin-loaders" ]; then
+    # Jobs and desktop sessions cannot create Bubblewrap's namespaces. Require
+    # guarded helpers for the entire packaged provider list, including editors.
     apk add --no-cache patchelf
-    cc -Os -shared -fPIC -Wall -Wextra -Werror rootfs/desktop/image-guard.c -lseccomp \
+    cc -Os -shared -fPIC -Wall -Wextra -Werror -Wl,-z,relro,-z,now,-z,noexecstack \
+        rootfs/desktop/image-guard.c -lseccomp \
         -o "$stage/usr/lib/bonsai-image-guard.so"
     test -f "$stage/usr/lib/libseccomp.so.2"
-    for helper in "$stage"/usr/libexec/glycin-loaders/*/*; do
-        patchelf --add-needed /usr/lib/bonsai-image-guard.so "$helper"
-        patchelf --print-needed "$helper" | grep -qx /usr/lib/bonsai-image-guard.so
-    done
+    sh rootfs/desktop/guard-providers.sh "$stage"
 fi
 mksquashfs "$stage" "$output.part" -noappend -comp gzip -no-xattrs -no-progress -mem 64M -processors "${JOBS:-2}"
 mv "$output.part" "$output"

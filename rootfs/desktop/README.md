@@ -7,7 +7,7 @@ The desktop uses a separate Rust workspace and a read-only SquashFS extension. N
 Build the extension on the same architecture as the guest. On an Apple Silicon host with QEMU and a Rust compiler available, run the following from the repository root.
 
 ```sh
-make desktop-image
+make kernel desktop-image
 DESKTOP_IMAGE=build/desktop.squashfs GUEST_RAM=768M make ACCEL=hvf shell
 ```
 
@@ -79,7 +79,7 @@ The packaged catalog at `/etc/bonsai/apps.json` is operator-owned. Its three lau
 
 The packaged launcher runs with `--operator-only`. It checks Linux peer credentials before reading any request and accepts only guest UID 0. The supervisor bind-mounts the listening socket at `/run/agentos/ui.sock` so replacing the desktop-owned path cannot redirect requests. The MCP bridge and console remain privileged. The standalone development launcher permits same-user clients by default.
 
-[The session guard](session-guard.c) applies no-new-privileges and seccomp after dropping to UID 1001 for the display and shell, and UID 1002 for packaged applications. It limits new sockets to Unix and Netlink, blocks namespace creation, tracing, mount operations and io_uring, and checks live denials before starting the session. Seatd remains a separate privileged process for physical seats. The packaged Glycin decoders additionally apply their stricter [image filter](image-guard.c). GTK can report that Bubblewrap is unavailable. No user namespaces or setuid binaries are needed by the supervisor.
+[The session guard](session-guard.c) applies no-new-privileges and seccomp after dropping to UID 1001 for the display and shell, and UID 1002 for packaged applications. It limits new sockets to Unix and Netlink, blocks namespace creation, tracing, mount operations and io_uring, and checks live denials before starting the session. Seatd remains a separate privileged process for physical seats. No user namespaces or setuid binaries are needed by the supervisor.
 
 The shared Wayland display can convey clipboard data, input and other compositor protocols. Applications share the desktop cgroup and guest kernel. Use different VMs for different trust domains. Adding a direct executable, AppImage, assistant, Flatpak, Nix, Wine or Proton entry to a custom catalog would run it with the shell's own privileges. Keep such entries trusted and outside the packaged catalog. Rebuild the extension and shell together when upgrading the socket policy.
 
@@ -91,3 +91,13 @@ An `agentd run --desktop` session gets a private runtime directory without the h
 - `make ACCEL=hvf verify-desktop` uses a real guest, Wayland compositor and Unix MCP transport. It checks the RAM gate, inherited process restrictions, denied socket access by UID 1001 and control after path replacement. It compares live namespace IDs, process limits, console descriptors and file visibility across Foot, Mousepad and NetSurf. Two simultaneous editors must have separate widget endpoints and reject stale edits. The probe then checks branch access and detaches the desktop.
 - `rootfs/desktop/build.sh virtual` inside the Alpine builder creates a smaller Weston-only extension for a launcher smoke check. It deliberately omits Niri and the multiwindow check.
 - `tests/desktop/wayland.sh` is for an isolated disposable Alpine builder after compiling the Linux shell. It installs test dependencies in that container.
+
+## Image decoding
+
+Rebuild the kernel and desktop together. The [provider check](guard-providers.sh) permits the packaged Glycin raster and SVG helpers. Each must link the [decoder guard](image-guard.c). The build removes GTK’s legacy in-process XPM plugin and the SVG directory-sharing request. A change in helpers, registration commands or GTK loader modules requires review.
+
+The guard checks the connected Unix peer, keeps its D-Bus channel and replaces standard streams with the null device. Before processing input, it requires a [Landlock](https://docs.kernel.org/userspace-api/landlock.html) ruleset with no granted paths or TCP access, a synchronized syscall allowlist and live denial checks. The helper exits with status 125 on any setup failure. It cannot open paths, create sockets, execute programs or add executable mappings. Each helper has limits of 512 MiB of address space, 128 MiB per output file, 64 file descriptors and 10 CPU seconds. Large images can exceed these limits.
+
+GTK can still warn that Glycin cannot use Bubblewrap. Jobs and desktop sessions prohibit the required namespace creation. Bonsai enforces its own controls in the packaged helper. Keep inputs trusted. This guard does not cover separate codecs inside browsers or arbitrary applications, or protect one Wayland client from another.
+
+Run `make ACCEL=hvf verify-compat` and `make ACCEL=hvf verify-workstation` on Apple Silicon. The [guest test](../../tests/compat/probe.sh) temporarily masks the guard in a disposable VM, checks that PNG, SVG and XPM fail, restores the guard and decodes all three. It also checks malformed input and invalid control channels.

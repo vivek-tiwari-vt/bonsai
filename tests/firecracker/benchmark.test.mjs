@@ -3,24 +3,76 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {mkdtempSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {benchmark} from "./benchmark.mjs";
-import {requireMitigations,checkGuest} from "./host.mjs";
+import {cpuEvidence,requireDedicated,requireMitigations,checkGuest} from "./host.mjs";
 
 test("reject missing or vulnerable host CPU reports before launch",()=>{
   const ok={retbleed:"Not affected",spectre_v1:"Mitigation: usercopy barriers",
     spectre_v2:"Mitigation: Enhanced IBRS",spec_store_bypass:"Mitigation: prctl"};
-  requireMitigations("x64",ok,true);
+  requireMitigations("x64",ok);
   const evidence=Object.entries(ok).map(([name,value])=>"GUEST_CPU "+name+" "+value+"\r\n").join("");
   checkGuest(evidence);
+  checkGuest(evidence.replaceAll("\r\n","\r\r\n"));
+  for (const prefix of ["GUEST_CPU retbleed Vulnerable","GUEST_CPU extra","GUEST_CPU extra-name Not affected"]) {
+    assert.throws(()=>checkGuest(prefix+"\n"+evidence),/Malformed or duplicate/);
+  }
   assert.throws(()=>checkGuest(evidence.replace("Not affected","Vulnerable")),/guest CPU/);
   assert.throws(()=>checkGuest(""),/Missing CPU/);
   const {retbleed,...arm}=ok;
   requireMitigations("arm64",arm);
+  // Linux reports an exposed branch history buffer even with the Mitigation prefix.
+  const partial={...arm,spectre_v2:"Mitigation: CSV2, but not BHB"};
+  assert.throws(()=>requireMitigations("arm64",partial),/spectre_v2/);
+  assert.throws(()=>checkGuest(evidence.replace("Enhanced IBRS","CSV2, but not BHB"),"arm64"),/spectre_v2/);
   assert.throws(()=>requireMitigations("x64",arm),/retbleed/);
   for (const value of ["Vulnerable","Mitigation: IBPB; SMT vulnerable","Unknown",""]) {
     assert.throws(()=>requireMitigations("x64",{...ok,retbleed:value}),/retbleed/);
   }
   assert.throws(()=>requireMitigations("x64",{...ok,extra:"Vulnerable"}),/extra/);
-  assert.throws(()=>requireMitigations("x64",{...ok,spectre_v2:"Mitigation: SMT host state unknown"},true),/spectre_v2/);
+});
+
+test("dedicated host and guest require complete, unambiguous CPU evidence",()=>{
+  const arm={meltdown:"Not affected",spectre_v1:"Mitigation: __user pointer sanitization",
+    spectre_v2:"Mitigation: CSV2",spec_store_bypass:"Mitigation: prctl"};
+  const x86={...arm,...Object.fromEntries(["retbleed","gather_data_sampling","indirect_target_selection",
+    "itlb_multihit","l1tf","mds","mmio_stale_data","reg_file_data_sampling","spec_rstack_overflow",
+    "srbds","tsa","tsx_async_abort","vmscape"].map(name=>[name,"Not affected"]))};
+  for (const [cpu,states] of [["x64",x86],["arm64",arm]]) {
+    const log=Object.entries(states).map(([name,value])=>"GUEST_CPU "+name+" "+value+"\r\n").join("");
+    requireMitigations(cpu,states,true);
+    checkGuest(log,cpu,true);
+    for (const key of Object.keys(states)) {
+      const incomplete={...states};
+      delete incomplete[key];
+      assert.throws(()=>requireMitigations(cpu,incomplete,true),/Missing CPU/);
+    }
+    for (const suffix of ["SMT host state unknown","none","not mitigated","unavailable","?","on\rinvalid"]) {
+      const value="Mitigation: "+suffix;
+      assert.throws(()=>requireMitigations(cpu,{...states,spectre_v2:value},true),/spectre_v2/);
+      assert.throws(()=>checkGuest(log+"GUEST_CPU extra "+value+"\n",cpu,true),/guest CPU/);
+    }
+  }
+});
+
+test("dedicated preflight rejects virtualized, shared or inconclusive hosts",()=>{
+  const none={status:1,stdout:"none\n",stderr:""};
+  const info="processor\t: 0\nflags\t: fpu vmx\n\nprocessor : 1\nflags : vmx\n";
+  const ok={vm:none,container:none,...cpuEvidence("x64",info),smt:"0",ksm:{run:"0",pagesShared:"0"}};
+  requireDedicated("x64",ok);
+  requireDedicated("arm64",{...ok,smt:"absent",ksm:"absent",...cpuEvidence("arm64","processor : 0\nFeatures : fp asimd\n")});
+  assert.throws(()=>requireDedicated("x64"),/detect-virt/);
+  for (const kind of ["vm","container"]) {
+    for (const result of [undefined,{...none,status:0,stdout:"kvm\n"},{...none,status:2},
+      {...none,stdout:""},{...none,stderr:"warning"},{...none,stdout:"docker\n"}]) {
+      assert.throws(()=>requireDedicated("x64",{...ok,[kind]:result}),/detect-virt/);
+    }
+  }
+  for (const text of ["",info+"processor : 2\n",info.replace("fpu vmx","fpu"),info+"Hypervisor : yes"]) {
+    assert.throws(()=>requireDedicated("x64",{...ok,...cpuEvidence("x64",text)}),/CPU evidence/);
+  }
+  for (const smt of [undefined,"absent","1"]) assert.throws(()=>requireDedicated("x64",{...ok,smt}),/SMT/);
+  for (const ksm of [undefined,{run:"0"},{run:"1",pagesShared:"0"},{run:"0",pagesShared:"1"}]) {
+    assert.throws(()=>requireDedicated("x64",{...ok,ksm}),/KSM/);
+  }
 });
 
 test("cold and restore samples require console evidence", async () => {

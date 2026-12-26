@@ -19,11 +19,23 @@ calls of at least 500 µs. This logging adds overhead. The timed launches
 and clone source use the ordinary `start` command. Boot log gaps may span
 several drivers or clock changes, so use the per-call records for attribution.
 
+## Checking a local guest
+
+Run `make ACCEL=hvf verify-guest-cpu` on Apple Silicon. For the serial-only guest use `BONSAI_HVF="$PWD/build/direct-hvf" make ACCEL=hvf verify-guest-cpu`. Each invocation stores one guest report in a private file under `build/`. Both profiles failed on the [tested Mac](security-best-practices-report.md). A successful guest check would cover only the CPU state visible to Linux inside that VM. Ordinary launches and functional tests remain available for trusted fixtures.
+
 ## Dedicated machine
 
-Run `make benchmark-firecracker-dedicated` on the host. This requires `systemd-detect-virt`, `lscpu`, `free`, `taskset`, `getconf` and at least two allowed logical CPUs. The target checks the host before building and again before benchmarking. Missing KVM, virtualization signals, and unsafe or unknown CPU mitigation reports block a dedicated run. Verify exclusive tenancy independently.
+Run `node tests/firecracker/host.mjs --dedicated` for a read-only preflight. Then run `make benchmark-firecracker-dedicated` on the physical host. This requires `systemd-detect-virt`, `lscpu`, `free`, `taskset`, `getconf`, `cmp` and at least two allowed logical CPUs.
 
-Each run prints its private output directory under `build/kvm-dedicated-*`. Keep `host.json`, `boots.jsonl`, `fresh.jsonl`, `pressure.jsonl` and `verification.txt` together. The suite runs 100 cold boots and 20 restores in each series, then checks guest mitigations on x86_64, clone isolation and rewind. A deadline miss fails the target after collecting all series. Guest errors or incomplete series stop it early. The hosted workflow uses the same suite with its own host checks.
+The target checks the host before building and on both sides of the benchmark. It never changes host settings. A dedicated run requires all of the following.
+
+- Both [systemd virtualization probes](https://www.freedesktop.org/software/systemd/man/latest/systemd-detect-virt.html) must return `none` with exit status 1 and no diagnostics. No hypervisor marker may appear in `/proc/cpuinfo`. Every processor needs a feature record, including `vmx` or `svm` on x86_64.
+- Simultaneous multithreading must be inactive where exposed. The x86_64 check requires `smt/active`. Kernel same-page merging must be absent or stopped with zero merged pages. See the [Firecracker production host guide](https://github.com/firecracker-microvm/firecracker/blob/main/docs/prod-host-setup.md).
+- Both host and diagnostic guest must provide the [required CPU reports](../tests/firecracker/host.mjs) for their architecture. The checker rejects missing baseline reports, duplicate guest rows, and vulnerable or unknown states, including in suffixes. A kernel missing a required report cannot qualify.
+
+Each run prints its private output directory under `build/kvm-dedicated-*`. Keep `host.json`, `host-final.json`, `boots.jsonl`, `fresh.jsonl`, `pressure.jsonl` and `verification.txt` together. The suite runs 100 cold boots and 20 restores in each series, then checks guest mitigations on both architectures, clone isolation and rewind. A deadline miss fails the target after collecting all series. Guest errors or incomplete series stop it early.
+
+Replay with `node tests/benchmarks/targets.mjs docs/benchmarks/v12 build/kvm-dedicated-XXXXXXXX` using the actual output directory. The dedicated checks require matching preflight and final host reports and reject hosted container evidence. The reports describe the sampled state only. Verify physical ownership, exclusive tenancy and the provenance of the logs independently. The hosted workflow uses a separate policy and cannot establish dedicated hardware status.
 
 To run just the installed benchmark with previously built images, use the individual commands below.
 
@@ -96,7 +108,7 @@ emits `GUEST_CPU` lines in `verification.txt`. The suite checks those separately
 and requires `BONSAI_GUEST_CPU_OK`. A missing required report or a reported
 vulnerability fails the check, including an exposed SMT sibling. An unknown
 physical host state in a nested guest cannot establish the underlying host's
-health. Dedicated runs reject unknown host states too. Review firmware,
+health. Dedicated runs reject unknown states at both layers. Review firmware,
 microcode, kernel and isolation settings against the
 [Firecracker production host guide](https://github.com/firecracker-microvm/firecracker/blob/main/docs/prod-host-setup.md).
 

@@ -129,6 +129,7 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
     )?;
     until(b"agentos# ")?;
     let probes = [
+        ("--cpu", include_str!("cpu.sh"), "AGENTOS_CPU_OK"),
         (
             "--wine",
             include_str!("../compat/wine-probe.sh"),
@@ -365,7 +366,7 @@ fn boot() -> Result<()> {
         // This machine has one CPU, 128 MiB and no NIC or auxiliary devices.
         if env::args()
             .skip(1)
-            .any(|a| a != "--strict" && a != "--branches")
+            .any(|a| a != "--strict" && a != "--branches" && a != "--cpu")
             || env::var("ACCEL").as_deref() != Ok("hvf")
             || env::var("GUEST_RAM").is_ok_and(|s| s != "128M")
             || env::var("VCPUS").is_ok_and(|s| s != "1")

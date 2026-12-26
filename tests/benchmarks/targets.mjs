@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {existsSync,readFileSync} from "node:fs";
 import {join} from "node:path";
-import {checkGuest,requireMitigations} from "../firecracker/host.mjs";
+import {checkGuest,requireDedicated,requireMitigations} from "../firecracker/host.mjs";
 
 const directory = process.argv[2];
 assert(directory, "Usage: node tests/benchmarks/targets.mjs DIRECTORY [KVM_DIRECTORY]");
@@ -169,33 +169,41 @@ if (process.argv[3]) {
   const path = join(process.argv[3],"host.json");
   const names = ["boots","fresh","pressure"];
   if (existsSync(path)) {
-    const {arch,mode,states} = JSON.parse(readFileSync(path,"utf8"));
+    const host=JSON.parse(readFileSync(path,"utf8"));
+    const {arch,mode,states}=host;
     assert(["x64","arm64"].includes(arch) && ["hardware-kvm","no-virtualization-detected"].includes(mode));
-    requireMitigations(arch,states,mode==="no-virtualization-detected");
+    const dedicated=mode==="no-virtualization-detected";
+    requireMitigations(arch,states,dedicated);
+    const containerPath=join(process.argv[3],"container.json");
+    if (dedicated) {
+      assert(!existsSync(containerPath),"Mixed dedicated and hosted KVM evidence");
+      requireDedicated(arch,host.evidence);
+      assert.deepEqual(JSON.parse(readFileSync(join(process.argv[3],"host-final.json"),"utf8")),host,
+        "Dedicated KVM host evidence changed during the suite");
+    }
     console.log("PASS KVM host CPU mitigations",arch,mode);
-    if (nativeStage) {
-      if (mode==="hardware-kvm") {
-        const container=JSON.parse(readFileSync(join(process.argv[3],"container.json"),"utf8"));
-        assert(container.arch===arch && container.mode===mode,"KVM container mismatch");
-        requireMitigations(arch,container.states,false,"container");
-        console.log("PASS KVM container CPU mitigations",arch);
-      }
-      const log=readFileSync(join(process.argv[3],"verification.txt"),"utf8");
+    if (nativeStage && !dedicated) {
+      const container=JSON.parse(readFileSync(containerPath,"utf8"));
+      assert(container.arch===arch && container.mode===mode,"KVM container mismatch");
+      requireMitigations(arch,container.states,false,"container");
+      console.log("PASS KVM container CPU mitigations",arch);
+    }
+    const log=readFileSync(join(process.argv[3],"verification.txt"),"utf8");
+    if (nativeStage || dedicated) {
       assert(/^BONSAI_TIMELINE_OK$/m.test(log) && /^BONSAI_FIRECRACKER_OK$/m.test(log),"missing isolation checks");
     }
     if (arch==="x64") {
       if ((extended && mode==="hardware-kvm") || existsSync(join(process.argv[3],"ram-pressure.jsonl"))) {
         names.push("ram-pressure");
       }
-      const log=readFileSync(join(process.argv[3],"verification.txt"),"utf8");
       // The independent controller log records each completed pressure series.
       if ((log.match(/"test":"firecracker-pressure /g)||[]).length>=3 ||
           existsSync(join(process.argv[3],"core-pressure.jsonl"))) names.push("core-pressure");
-      if (nativeStage || /^GUEST_CPU /m.test(log) || existsSync(join(process.argv[3],"container.json"))) {
-        checkGuest(log);
-        check("KVM guest CPU verification",/^BONSAI_GUEST_CPU_OK$/m.test(log),"x64");
-      } else console.log("UNVERIFIED full KVM guest CPU report");
     }
+    if (nativeStage || dedicated || /^GUEST_CPU /m.test(log) || existsSync(containerPath)) {
+      checkGuest(log,arch,dedicated);
+      check("KVM guest CPU verification",/^BONSAI_GUEST_CPU_OK$/m.test(log),arch);
+    } else console.log("UNVERIFIED full KVM guest CPU report");
   } else {
     assert(!nativeStage,"Missing KVM host evidence");
     console.log("UNVERIFIED KVM host CPU mitigations (no host.json)");

@@ -59,7 +59,7 @@ verify-firecracker-nested: all
 verify-firecracker: all
 	node tests/firecracker/host.mjs
 	$(HOST_CARGO) build --locked --release -p vm-freezer
-	VM_FREEZER=build/host-target/release/vm-freezer tests/firecracker/run.sh
+	FC_CHECK_GUEST=1 VM_FREEZER=build/host-target/release/vm-freezer tests/firecracker/run.sh
 
 verify-persistence: all tests/external_mcp/node_modules/.package-lock.json
 	ENGINE=$(ENGINE) ACCEL=$(ACCEL) node tests/persistence/verify.mjs
@@ -90,6 +90,14 @@ verify-inference: tests/external_mcp/node_modules/.package-lock.json
 
 verify-kvm-runner:
 	node --test tests/firecracker/benchmark.test.mjs tests/benchmarks/boot.test.mjs
+
+.PHONY: verify-guest-cpu
+verify-guest-cpu: $(if $(BONSAI_HVF),direct-hvf,all) build/bench
+	@set -eu; report=$$(mktemp build/guest-cpu.XXXXXXXX); \
+	    echo "Guest CPU report in $$report"; \
+	    BOOT_RUNS=1 ACCEL=$(ACCEL) build/bench --cpu > "$$report" 2>&1 || { cat "$$report"; exit 1; }; \
+	    grep '^GUEST_CPU ' "$$report"; \
+	    node tests/firecracker/host.mjs --dedicated --guest-log "$$report"
 
 benchmark-firecracker: all
 	$(HOST_CARGO) build --locked --release -p vm-freezer
@@ -130,6 +138,7 @@ verify-compact: all desktop-image tests/external_mcp/node_modules/.package-lock.
 
 verify-workstation: workstation build/bench
 	KERNEL=build/workstation-kernel GUEST_RAM=768M DESKTOP_IMAGE=build/desktop.squashfs ACCEL=$(ACCEL) build/bench --desktop
+	KERNEL=build/workstation-kernel GUEST_RAM=768M DESKTOP_IMAGE=build/desktop.squashfs ACCEL=$(ACCEL) build/bench --compat
 
 .PHONY: high-capacity-image
 high-capacity-image: builder
@@ -169,7 +178,7 @@ check: verify-size verify-headless-deps
 verify-boot-ram: FLAGS = --strict
 verify-branch-rollback: FLAGS = --branches
 verify-mcp: FLAGS = --mcp
-build/bench: tests/boot_bench/run.rs tests/boot_bench/hvf.args tests/boot_bench/probe.sh tests/branch_rollback/probe.sh tests/security_redteam/probe.sh tests/mcp/probe.sh tests/desktop/probe.sh tests/models/probe.sh tests/compat/probe.sh tests/compat/wine-probe.sh
+build/bench: tests/boot_bench/run.rs tests/boot_bench/hvf.args tests/boot_bench/probe.sh tests/boot_bench/cpu.sh tests/branch_rollback/probe.sh tests/security_redteam/probe.sh tests/mcp/probe.sh tests/desktop/probe.sh tests/models/probe.sh tests/compat/probe.sh tests/compat/wine-probe.sh
 	mkdir -p build
 	$(RUSTC) --edition 2024 -C opt-level=s -C strip=symbols $< -o $@
 

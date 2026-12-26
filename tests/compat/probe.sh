@@ -8,22 +8,56 @@ if [ ! -x "$app" ]; then
 fi
 test -x "$app"
 test -s /desktop/usr/lib/bonsai-image-guard.so
+test -z "$(find /desktop/usr/lib/gdk-pixbuf-2.0 -path '*/loaders/*' -print)"
+if grep -q ExposeBaseDir /desktop/usr/share/glycin-loaders/*/conf.d/*.conf; then exit 1; fi
 for loader in /desktop/usr/libexec/glycin-loaders/*/*; do
-    grep -aq /usr/lib/bonsai-image-guard.so "$loader"
+    grep -aFq /usr/lib/bonsai-image-guard.so "$loader"
 done
 "$app" doctor
 checkpoint=$(agentctl checkpoint create before-apps)
 branch=$(agentctl branch spawn "$checkpoint" --count 1)
+check_decoders() {
+    agentd run --branch "$branch" --desktop /bin/sh -ec '
+        test "$(id -u)" = 1000
+        test ! -e /run/user/ui.sock
+        test ! -e /run/user/wayland-0
+        printf "%s\n" "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"><rect width=\"8\" height=\"8\"/></svg>" >/tmp/icon.svg
+        printf "%s\n" "/* XPM */" "static char *icon[] = {" "\"1 1 1 1\"," "\"a c #123456\"," "\"a\"};" >/tmp/icon.xpm
+        for image in /usr/share/icons/hicolor/16x16/apps/org.xfce.mousepad.png /tmp/icon.svg /tmp/icon.xpm; do
+            out=/tmp/${image##*.}.pix
+            if [ "$1" = missing ]; then
+                if gdk-pixbuf-pixdata "$image" "$out" 2>/tmp/error; then exit 1; fi
+                grep -Eq "Loader process exited early with status .127." /tmp/error || { cat /tmp/error; exit 1; }
+                grep -Fq /usr/libexec/glycin-loaders/ /tmp/error
+                test ! -s "$out"
+            else
+                gdk-pixbuf-pixdata "$image" "$out"
+                test -s "$out"
+            fi
+        done
+    ' sh "$1"
+}
+# In this disposable guest, temporarily hide the required ELF dependency.
+# Every format must fail instead of choosing an unguarded decoder.
+(
+    guard=/desktop/usr/lib/bonsai-image-guard.so
+    mount -o bind /dev/null "$guard"
+    trap 'umount "$guard"' EXIT
+    check_decoders missing
+)
+echo BONSAI_MISSING_GUARD_REJECTED
+check_decoders present
 agentd run --branch "$branch" --desktop /bin/sh -ec '
-    test "$(id -u)" = 1000
-    test ! -e /run/user/ui.sock
-    test ! -e /run/user/wayland-0
-    # Both packaged decoders fail closed unless their runtime denial checks pass.
-    printf "%s\n" "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"><rect width=\"8\" height=\"8\"/></svg>" >/tmp/icon.svg
-    gdk-pixbuf-pixdata /usr/share/icons/hicolor/16x16/apps/org.xfce.mousepad.png /tmp/png.pix
-    gdk-pixbuf-pixdata /tmp/icon.svg /tmp/svg.pix
-    test -s /tmp/png.pix
-    test -s /tmp/svg.pix
+    for loader in /usr/libexec/glycin-loaders/*/*; do
+        # A correctly linked helper refuses to start without a local RPC peer.
+        code=0
+        "$loader" --dbus-fd 3 3</etc/passwd || code=$?
+        test "$code" = 125
+    done
+    echo BONSAI_DECODER_NO_PEER_REJECTED
+    echo "<svg" >/tmp/bad.svg
+    if gdk-pixbuf-pixdata /tmp/bad.svg /tmp/bad.pix 2>/tmp/error; then exit 1; fi
+    test ! -s /tmp/bad.pix
     echo BONSAI_IMAGE_GUARD_OK
     cp /bin/busybox busybox
     cp /usr/bin/foot foot

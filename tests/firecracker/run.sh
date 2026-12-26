@@ -87,8 +87,13 @@ if [ "$(uname -m)" = x86_64 ]; then
     grep '^RETBLEED_STATUS=' "$dir/source.log"
     grep -Eq '^RETBLEED_STATUS=(Not affected|Mitigation: )' "$dir/source.log" || exit 1
     if grep -iq '^RETBLEED_STATUS=.*vulnerable' "$dir/source.log"; then exit 1; fi
-    check source 'echo; for f in /sys/devices/system/cpu/vulnerabilities/*; do read -r v < "$f" || exit 1; echo "GUEST_CPU ${f##*/} $v"; done' ALL_CPU
-    grep '^GUEST_CPU ' "$dir/source.log"
+fi
+check source 'echo; for f in /sys/devices/system/cpu/vulnerabilities/*; do read -r v < "$f" || exit 1; echo "GUEST_CPU ${f##*/} $v"; done' ALL_CPU
+grep '^GUEST_CPU' "$dir/source.log"
+# The standalone native target checks the guest here. The benchmark suite
+# checks its saved report separately. Emulation only collects diagnostics.
+if [ "${FC_CHECK_GUEST:-}" = 1 ]; then
+    node tests/firecracker/host.mjs --guest-log "$dir/source.log"
 fi
 if [ "${FC_BOOT_PROFILE:-}" = 1 ]; then
     # Only collect timings from this separate diagnostic VM, outside benchmarks.
