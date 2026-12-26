@@ -7,7 +7,7 @@ import {fileURLToPath} from "node:url";
 export function directTransport({ReadBuffer,serializeMessage},settings={},captureConsole=false) {
   const env={PATH:process.env.PATH,QEMU_ARCH:process.arch==="x64"?"x86_64":process.arch};
   for (const [key,value] of Object.entries(settings)) {
-    if (!["PATH","QEMU","ACCEL","KERNEL","QEMU_ARCH","GUEST_RAM","VCPUS","MAX_JOBS","ROOTFS_IMAGE"].includes(key)) {
+    if (!["PATH","QEMU","ACCEL","KERNEL","BONSAI_TRUSTED_FIXTURE","QEMU_ARCH","GUEST_RAM","VCPUS","MAX_JOBS","ROOTFS_IMAGE"].includes(key)) {
       throw Error("Unsupported direct guest option "+key);
     }
     env[key]=value;

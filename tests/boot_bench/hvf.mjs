@@ -49,7 +49,9 @@ async function prompt() {
 }
 try {
   // PID 1 must wait for the MCP announcement before offering the shell.
-  assert.match(await prompt(),/AGENTOS_MCP_READY\s+agentos# $/);
+  const boot = await prompt();
+  assert.equal(boot.includes("BONSAI_TRUSTED_FIXTURE"), process.env.BONSAI_TRUSTED_FIXTURE==="1");
+  assert.match(boot,/AGENTOS_MCP_READY\s+agentos# $/);
   vm.stdin.write("date +%s\n");
   const now=Number.parseInt(await prompt(),10);
   assert(Math.abs(Date.now()/1000-now)<5);

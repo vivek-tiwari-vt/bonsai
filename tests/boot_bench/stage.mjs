@@ -12,7 +12,7 @@ for (const VMM_COPY of ["0","1"]) {
       KERNEL:process.env.KERNEL || "build/ram-kernel",
       ROOTFS_IMAGE:process.env.ROOTFS_IMAGE || "build/rootfs.squashfs",
     };
-    const env={PATH:process.env.PATH,ACCEL:"hvf",BONSAI_BOOT_TRACE:"1",VMM_COPY};
+    const env={PATH:process.env.PATH,BONSAI_TRUSTED_FIXTURE:process.env.BONSAI_TRUSTED_FIXTURE,ACCEL:"hvf",BONSAI_BOOT_TRACE:"1",VMM_COPY};
     for (const [key,path] of Object.entries(src)) {
       env["BONSAI_SOURCE_"+key]=resolve(path);
       env[key]=dir+"/"+key;

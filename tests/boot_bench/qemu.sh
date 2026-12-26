@@ -42,6 +42,8 @@ esac
 set --
 slots=1 # root disk
 nic=bonsai.nic=none
+fixture=
+if [ "${BONSAI_TRUSTED_FIXTURE:-}" = 1 ]; then fixture=" bonsai.trusted_fixture=1"; fi
 if [ "$bus" = pci ]; then
     # Preserve the x86 machine. ARM uses VirtIO serial for brokered egress.
     set -- -device virtio-net-pci
@@ -134,7 +136,7 @@ set -- -machine "$machine" -accel "$accel" -cpu "$cpu" -m "${GUEST_RAM:-128M}" -
     -no-user-config -nodefaults -no-reboot -display none -serial "$serial" -nic none \
     -kernel "${KERNEL:-build/kernel}" \
     "$@" \
-    -append "console=$console root=/dev/vda rootfstype=squashfs ro init=/sbin/agentd quiet panic=1 pty.legacy_count=0 bonsai.console=$mode bonsai.max_jobs=${MAX_JOBS:-8} $bridge $storage $nic"
+    -append "console=$console root=/dev/vda rootfstype=squashfs ro init=/sbin/agentd quiet panic=1 pty.legacy_count=0 bonsai.console=$mode bonsai.max_jobs=${MAX_JOBS:-8} $bridge $storage $nic$fixture"
 if [ -n "$print_args" ]; then
     printf '%s\n' "$@"
     exit

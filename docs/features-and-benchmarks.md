@@ -1,5 +1,7 @@
 # Bonsai Agent OS | Feature and benchmark catalog
 
+For current ARM64 CPU admission, base size and loaded launch measurements, see the [v13 verification report](benchmarks/v13/README.md). The catalog below describes v12.
+
 **v12 · 25 December 2026 · [Measured repository revision](https://github.com/vivek-tiwari-vt/bonsai/commit/a9e596047aad13c615a5779003e0596dadd605c9927d6ce4a5b3ed54485a9a0b)**
 
 Bonsai runs coding agents in small Linux VMs. A trusted operator can allocate compute per job, compare edits in parallel workspaces, approve a result and retain an audit trail. It boots headless. A desktop, developer tools, models and persistent storage are optional.

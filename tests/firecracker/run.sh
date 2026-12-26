@@ -90,6 +90,8 @@ if [ "$(uname -m)" = x86_64 ]; then
 fi
 check source 'echo; for f in /sys/devices/system/cpu/vulnerabilities/*; do read -r v < "$f" || exit 1; echo "GUEST_CPU ${f##*/} $v"; done' ALL_CPU
 grep '^GUEST_CPU' "$dir/source.log"
+# Preserve admission markers in the summary used by offline replay.
+if grep -q 'BONSAI_TRUSTED_FIXTURE' "$dir/source.log"; then echo BONSAI_TRUSTED_FIXTURE; fi
 # The standalone native target checks the guest here. The benchmark suite
 # checks its saved report separately. Emulation only collects diagnostics.
 if [ "${FC_CHECK_GUEST:-}" = 1 ]; then

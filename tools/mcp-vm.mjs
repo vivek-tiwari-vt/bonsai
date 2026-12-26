@@ -55,7 +55,7 @@ server.listen(path, () => {
   const args = ["tests/boot_bench/qemu.sh"];
   if (process.env.WORKSPACE_IMAGE) args.push("persistent");
   // Avoid forwarding the operator's credentials or loader settings to the VMM.
-  const settings = ["PATH","QEMU","ACCEL","KERNEL","QEMU_ARCH","GUEST_RAM","VCPUS","MAX_JOBS",
+  const settings = ["PATH","QEMU","ACCEL","KERNEL","BONSAI_TRUSTED_FIXTURE","QEMU_ARCH","GUEST_RAM","VCPUS","MAX_JOBS",
     "ROOTFS_IMAGE","MODELS_IMAGE","WORKSPACE_IMAGE","DESKTOP_IMAGE","DEPS_SHA256","EGRESS_SOCKET"];
   const env = Object.fromEntries(settings.filter(k => process.env[k]).map(k => [k,process.env[k]]));
   if (qos) args.unshift("-c", qos, "/bin/sh");

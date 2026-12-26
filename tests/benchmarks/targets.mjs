@@ -6,7 +6,12 @@ import {join} from "node:path";
 import {checkGuest,requireDedicated,requireMitigations} from "../firecracker/host.mjs";
 
 const directory = process.argv[2];
-assert(directory, "Usage: node tests/benchmarks/targets.mjs DIRECTORY [KVM_DIRECTORY]");
+assert(directory, "Usage: node tests/benchmarks/targets.mjs DIRECTORY [KVM_DIRECTORY | --fixture-boots]");
+const fixtures=process.argv[3]==="--fixture-boots";
+if (fixtures) {
+  assert.equal(process.argv.length,4);
+  console.log("Trusted fixture timings only. No CPU or release qualification.");
+}
 const rows = (name, dir=directory) => readFileSync(join(dir,name+".jsonl"),"utf8")
   .trim().split("\n").map(line=>JSON.parse(line));
 const positive = n=>Number.isFinite(n) && n>0;
@@ -39,11 +44,14 @@ function boots(name,samples,fresh,count=100) {
     check(name+" end to end <100ms",total===count,total+"/"+count);
   }
 }
-const nativeStage=existsSync(join(directory,"ordinary.jsonl")) ||
+const nativeStage=fixtures || existsSync(join(directory,"ordinary.jsonl")) ||
   existsSync(join(directory,"ordinary2.jsonl")) || rows("fresh").some(r=>Object.hasOwn(r,"stagedFiles"));
 const background=["background","background2","ordinary-background","ordinary-background2"];
-const extended=["first",...background].some(n=>existsSync(join(directory,n+".jsonl")));
-for (const [name,fresh,loaded] of [
+const extended=fixtures || ["first",...background].some(n=>existsSync(join(directory,n+".jsonl")));
+for (const [name,fresh,loaded] of fixtures ? [
+  ["first",true],["installed",undefined,true],["images","images",true],
+  ["loaded",true,true],["repeat",true,true],["ordinary",true,true],["utility",true,true],
+] : [
   ...(extended ? [["first",true],...background.map(n=>[n,true,true])] : []),
   ["qemu"],["qloaded",true,true],["installed"],["fresh",true],
   ...(nativeStage ? [["ordinary",true,true],["ordinary2",true,true]] : []),
@@ -51,7 +59,7 @@ for (const [name,fresh,loaded] of [
   ["root","guest",true],["images","images",true],
   ...(extended ? [["images2","images",true],["images3","images",true]] : []),
 ]) {
-  if (name==="images" && !existsSync(join(directory,"images.jsonl")) &&
+  if (!fixtures && name==="images" && !existsSync(join(directory,"images.jsonl")) &&
       !rows("qemu").some(r=>Object.hasOwn(r,"endToEndMs"))) continue;
   const series = rows(name);
   if (loaded) {
@@ -63,6 +71,7 @@ for (const [name,fresh,loaded] of [
       pressure.totalCpuUs>=pressure.minCpuUs*pressure.count,name+" CPU progress");
   }
   const qemu = name==="qemu" || name==="qloaded";
+  assert(series.every(r=>r.trustedFixture===(fixtures?true:undefined)),name+" fixture mode");
   assert(series.every(r=>r.kind==="strict" && r.vmm===(qemu?undefined:"fixed-hvf")),name);
   if (nativeStage) {
     const copies=fresh===true ? 3 : fresh==="images" ? 2 : fresh==="guest" ? 1 : 0;
@@ -82,6 +91,7 @@ for (const [name,fresh,loaded] of [
     check("QEMU shell median <30ms",p50<30,p50.toFixed(3));
   }
 }
+if (fixtures) process.exit(process.exitCode ?? 0);
 const base = rounds(rows("latency").filter(r=>r.kind==="rootfs"),30);
 check("base <2MiB",base.every(r=>r.imageBytes>0 && r.imageBytes<2**21),base[0].imageBytes);
 function schedule(name) {

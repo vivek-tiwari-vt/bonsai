@@ -199,6 +199,10 @@ fn start(socket: &str, kernel: &str, root: &str, mode: Boot) -> io::Result<()> {
             boot_args.push_str(" retbleed=stuff");
         }
     }
+    #[cfg(target_arch = "aarch64")]
+    if std::env::var("BONSAI_TRUSTED_FIXTURE").as_deref() == Ok("1") {
+        boot_args.push_str(" bonsai.trusted_fixture=1");
+    }
     // The extra printk traffic changes boot time. Only a separate diagnostic
     // launch may enable it, never a timed start or a restored snapshot.
     if matches!(mode, Boot::Profile) {

@@ -91,11 +91,18 @@ verify-inference: tests/external_mcp/node_modules/.package-lock.json
 verify-kvm-runner:
 	node --test tests/firecracker/benchmark.test.mjs tests/benchmarks/boot.test.mjs
 
-.PHONY: verify-guest-cpu
+.PHONY: verify-guest-cpu verify-arm-emulated
+verify-arm-emulated: all
+	@set -eu; report=$$(mktemp build/arm-emulated.XXXXXXXX); \
+	    echo "Emulated ARM64 only. Guest CPU report in $$report"; \
+	    $(RUN) sh -ec 'test "$$(uname -m)" = aarch64; rustc --edition 2024 tests/boot_bench/run.rs -o /tmp/bench; ACCEL=tcg /tmp/bench --cpu' > "$$report" 2>&1 || { cat "$$report"; exit 1; }; \
+	    cat "$$report"; \
+	    node tests/firecracker/host.mjs --dedicated --guest-log "$$report"
+
 verify-guest-cpu: $(if $(BONSAI_HVF),direct-hvf,all) build/bench
 	@set -eu; report=$$(mktemp build/guest-cpu.XXXXXXXX); \
 	    echo "Guest CPU report in $$report"; \
-	    BOOT_RUNS=1 ACCEL=$(ACCEL) build/bench --cpu > "$$report" 2>&1 || { cat "$$report"; exit 1; }; \
+	    BONSAI_TRUSTED_FIXTURE=0 BOOT_RUNS=1 ACCEL=$(ACCEL) build/bench --cpu > "$$report" 2>&1 || { cat "$$report"; exit 1; }; \
 	    grep '^GUEST_CPU ' "$$report"; \
 	    node tests/firecracker/host.mjs --dedicated --guest-log "$$report"
 

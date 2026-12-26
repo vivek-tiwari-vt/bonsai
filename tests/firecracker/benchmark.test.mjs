@@ -11,6 +11,9 @@ test("reject missing or vulnerable host CPU reports before launch",()=>{
   requireMitigations("x64",ok);
   const evidence=Object.entries(ok).map(([name,value])=>"GUEST_CPU "+name+" "+value+"\r\n").join("");
   checkGuest(evidence);
+  for (const marker of ["BONSAI_TRUSTED_FIXTURE","BONSAI_CPU_REJECTED"]) {
+    assert.throws(()=>checkGuest(marker+"\n"+evidence),/cannot qualify/);
+  }
   checkGuest(evidence.replaceAll("\r\n","\r\r\n"));
   for (const prefix of ["GUEST_CPU retbleed Vulnerable","GUEST_CPU extra","GUEST_CPU extra-name Not affected"]) {
     assert.throws(()=>checkGuest(prefix+"\n"+evidence),/Malformed or duplicate/);

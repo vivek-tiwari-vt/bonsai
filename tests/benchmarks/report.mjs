@@ -21,7 +21,8 @@ for (const path of process.argv.slice(2)) {
     const spacing = row.intervalMs && `interval=${row.intervalMs}ms`;
     const installation = row.freshInstall && (row.freshInstall === "guest" ? "fresh-root" :
       row.freshInstall === "images" ? "fresh-kernel-and-root" : "fresh-vmm-and-root");
-    const key = [row.kind, row.vmm, row.name || row.count, row.ram, row.cpus, spacing, installation,
+    const key = [row.kind, row.vmm, row.trustedFixture && "trusted-fixture",
+      row.name || row.count, row.ram, row.cpus, spacing, installation,
       row.vmmCopy && "ordinary-copy",row.ramRoot && "ram-root"].filter(Boolean).join(" ");
     if (!byTest.has(key)) byTest.set(key, []);
     byTest.get(key).push(row);

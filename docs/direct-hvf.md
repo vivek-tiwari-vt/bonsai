@@ -1,5 +1,7 @@
 # Direct Hypervisor boot
 
+ARM64 boot now requires [CPU admission](security-best-practices-report.md). On the tested Mac, run functional checks with `BONSAI_TRUSTED_FIXTURE=1 make verify-direct-hvf BOOT_RUNS=100` only with trusted, disposable data. The launcher overlaps vCPU register setup with image validation. Guest RAM stays unmapped until the loader finishes.
+
 The fixed launcher runs a disposable Bonsai shell on Apple Silicon. It needs
 macOS 15 or later with hardware GIC support, an SDK exposing the GIC API,
 the Xcode command line tools, Node.js for verification and the regular Linux

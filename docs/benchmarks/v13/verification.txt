@@ -1,0 +1,122 @@
+Apple M2, 8 GiB, macOS 27.2.1. Selected test output.
+ARM64 Linux builder unit tests
+test cpu::tests::fixture_requires_a_single_explicit_kernel_option ... ok
+test cpu::tests::lock_requires_irreversible_readback ... ok
+test cpu::tests::require_complete_arm_reports ... ok
+test egress::tests::translates_only_a_bounded_single_get ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test tests::observes_kernel_events_instead_of_requested_flag ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test tests::requires_pause_before_snapshot_and_reports_failure ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test ram_boot_supplies_immutable_image_without_a_drive ... ok
+test timeline_refuses_stale_and_unsafe_snapshots_before_resume ... ok
+test branches_from_one_full_snapshot_or_reports_the_failed_stage ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Controller and deadline tests
+node --test tests/firecracker/benchmark.test.mjs tests/benchmarks/boot.test.mjs
+✔ a late readiness notification fails both the launcher and report (269.73225ms)
+✔ release and trusted fixture checks reject each other's samples (71.094166ms)
+✔ reject missing or vulnerable host CPU reports before launch (1.224166ms)
+✔ dedicated host and guest require complete, unambiguous CPU evidence (1.146583ms)
+✔ dedicated preflight rejects virtualized, shared or inconclusive hosts (0.419375ms)
+✔ cold and restore samples require console evidence (1392.697166ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1444.183875
+
+Disposable HVF guests with BONSAI_TRUSTED_FIXTURE=1
+make -k -o builder -o image -o kernel -o workstation-kernel -o desktop-image ACCEL=hvf verify verify-workstation verify-compact verify-calibration
+Exit 0. Prebuilt artifacts. Selected markers follow.
+build/rootfs.squashfs 1794048 bytes (limit 2097151)
+build/agentd 1053848 bytes (limit 5000000)
+agentos# AGENTOS_PROBE_OK
+shell_ready_ms=79.142 mcp_ready_ms=78.118 launch_to_init_done_ms=73.893 init_us=626 guest_used_bytes=12832768 host_rss_kib=55584
+agentos# AGENTOS_PROBE_OK
+AGENTOS_BRANCH_OK
+shell_ready_ms=35.042 mcp_ready_ms=33.762 launch_to_init_done_ms=29.597 init_us=745 guest_used_bytes=12414976 host_rss_kib=55648
+BONSAI_GRANT_OK
+agentos# AGENTOS_PROBE_OK
+AGENTOS_SECURITY_OK
+shell_ready_ms=52.352 mcp_ready_ms=51.018 launch_to_init_done_ms=45.786 init_us=773 guest_used_bytes=14266368 host_rss_kib=58608
+host_denials=12
+agentos# AGENTOS_PROBE_OK
+AGENTOS_MCP_OK
+shell_ready_ms=44.562 mcp_ready_ms=43.092 launch_to_init_done_ms=39.081 init_us=645 guest_used_bytes=12849152 host_rss_kib=55616
+BONSAI_DIRECT_SDK_OK
+agentos# AGENTOS_PROBE_OK
+AGENTOS_MODELS_OK
+shell_ready_ms=54.657 mcp_ready_ms=53.551 launch_to_init_done_ms=49.336 init_us=1042 guest_used_bytes=15855616 host_rss_kib=63840
+agentos# AGENTOS_PROBE_OK
+agentos# BONSAI_DESKTOP_GUARD_OK
+BONSAI_DESKTOP_ISOLATION_OK
+AGENTOS_GTK_EDITOR_OK
+BONSAI_BROWSER_ISOLATION_OK
+BONSAI_EDITOR_ISOLATION_OK
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=48.670 mcp_ready_ms=47.345 launch_to_init_done_ms=43.293 init_us=781 guest_used_bytes=17485824 host_rss_kib=69504
+agentos# AGENTOS_PROBE_OK
+BONSAI_MISSING_GUARD_REJECTED
+BONSAI_DECODER_NO_PEER_REJECTED
+BONSAI_IMAGE_GUARD_OK
+AGENTOS_COMPAT_OK
+shell_ready_ms=74.265 mcp_ready_ms=71.247 launch_to_init_done_ms=65.711 init_us=730 guest_used_bytes=17485824 host_rss_kib=66464
+host_denials=1
+BONSAI_CONTEXT_OK
+BONSAI_INFERENCE_OK
+BONSAI_SHARED_OK
+BONSAI_INDEXED_OK
+BONSAI_LAUNCHER_OK
+agentos# AGENTOS_PROBE_OK
+agentos# BONSAI_DESKTOP_GUARD_OK
+BONSAI_DESKTOP_ISOLATION_OK
+AGENTOS_GTK_EDITOR_OK
+BONSAI_BROWSER_ISOLATION_OK
+BONSAI_EDITOR_ISOLATION_OK
+AGENTOS_WINDOWS_OK
+AGENTOS_APP_WINDOW_OK
+AGENTOS_DESKTOP_OK
+shell_ready_ms=460.367 mcp_ready_ms=455.962 launch_to_init_done_ms=450.104 init_us=11233 guest_used_bytes=19271680 host_rss_kib=58720
+agentos# AGENTOS_PROBE_OK
+BONSAI_MISSING_GUARD_REJECTED
+BONSAI_DECODER_NO_PEER_REJECTED
+BONSAI_IMAGE_GUARD_OK
+AGENTOS_COMPAT_OK
+shell_ready_ms=160.673 mcp_ready_ms=154.334 launch_to_init_done_ms=141.537 init_us=3443 guest_used_bytes=19271680 host_rss_kib=85024
+BONSAI_HVF_CONSOLE_OK
+BONSAI_STAGE_OK
+
+Direct HVF, invalid fixture values 0, false, yes, true, '1 ' and 01
+6/6 nonliteral opt-ins refused before services
+verify-guest-cpu with inherited fixture flag still rejected the unqualified CPU
+
+ARM Firecracker emulation with trusted fixtures
+source FC_SOURCE_READY
+source FC_ALL_CPU
+GUEST_CPU spec_store_bypass Mitigation: Speculative Store Bypass disabled via prctl
+GUEST_CPU spectre_v1 Mitigation: __user pointer sanitization
+GUEST_CPU spectre_v2 Mitigation: CSV2, but not BHB
+BONSAI_TRUSTED_FIXTURE
+first FC_CLONE_READY
+second FC_CLONE_READY
+source FC_SOURCE_UNCHANGED
+first FC_CLONE_ISOLATED
+second FC_CLONE_ISOLATED
+restored FC_RESTORED_ORIGINAL
+live FC_WORKER_BLOCKED
+live FC_CAPTURE_before
+live FC_CAPTURE_after
+live FC_SOURCE_ADVANCED
+after FC_REWOUND_after
+before FC_REWOUND_before
+BONSAI_TIMELINE_OK
+BONSAI_FIRECRACKER_OK

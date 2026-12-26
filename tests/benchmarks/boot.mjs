@@ -63,6 +63,7 @@ for (let round = 1; round <= runs; round++) {
     tail = (tail + data).slice(-512);
   });
   const row = {kind:"strict", round, startedAt, stageMs};
+  if (env.BONSAI_TRUSTED_FIXTURE === "1") row.trustedFixture = true;
   if (fixed) row.vmm = "fixed-hvf";
   if (copyVmm) row.vmmCopy = true;
   if (install) row.freshInstall = install === "1" ? true : install;

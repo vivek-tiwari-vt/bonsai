@@ -8,7 +8,11 @@ This review covered the two reported gaps, their build inputs and their verifica
 
 ## High priority
 
-### SEC-01 · Incomplete CPU mitigations · Open
+### SEC-01 · Incomplete CPU mitigations · ARM64 admission enforced, local hardware unqualified
+
+[PID 1](../crates/agentd/src/cpu.rs) now checks the Linux CPU reports before mounting workspace disks or starting any services. Missing required reports, incomplete protection and unrecognized states stop normal boot. Where Linux offers per-thread store-bypass control, PID 1 applies [PR_SPEC_FORCE_DISABLE](https://docs.kernel.org/userspace-api/spec_ctrl.html) and verifies the locked state. The [emulation test](benchmarks/v13/README.md) also checks a worker after exec. The three local HVF profiles stopped before the shell and MCP.
+
+Only the trusted boot operator can opt into `bonsai.trusted_fixture=1` through the kernel command line. This permits the guest to run despite a failed check and emits `BONSAI_TRUSTED_FIXTURE`. Keep this exception away from secrets, persistent data and untrusted input. The CPU and KVM checks reject fixture evidence.
 
 A tenant could be exposed to side channels if the operator accepts partial CPU protections. Linux can report incomplete branch-history protection even when a status begins with `Mitigation`. The [kernel reporting code](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/proton-pack.c#L95-L105) explicitly identifies this case. The [ARM configuration](../kernel/arm64.config#L21) enables branch-history mitigation and the [verifier](../tests/firecracker/host.mjs#L7-L39) now rejects that partial status.
 
@@ -21,7 +25,7 @@ The following results describe the guest-visible CPU. They do not establish the 
 | [Workstation with HVF](security/workstation-hvf.txt) | Vulnerable | Incomplete | Rejected |
 | [Firecracker under emulation](security/emulated-firecracker.txt) | Mitigation via prctl | Incomplete | Rejected |
 
-A separate QEMU run with [`ssbd=force-on`](https://docs.kernel.org/admin-guide/kernel-parameters.html) returned the same vulnerable status. No boot option was added to override the CPU reports. The [local guest check](kvm.md#checking-a-local-guest) is separate from ordinary launches. Recheck on the intended machine after applying vendor-supported firmware, host and hypervisor updates.
+A separate QEMU run with [`ssbd=force-on`](https://docs.kernel.org/admin-guide/kernel-parameters.html) returned the same vulnerable status. Repeat the [local guest check](kvm.md#checking-a-local-guest) on the intended machine after applying vendor-supported firmware, host and hypervisor updates.
 
 ### SEC-02 · Dedicated KVM evidence · Checks hardened, hardware pending
 

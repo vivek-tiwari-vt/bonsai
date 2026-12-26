@@ -7,7 +7,7 @@ import {directTransport} from "../../tools/direct-mcp.mjs";
 
 export function guest(options = {}, stderr = options.AUDIT_LOG ? "pipe" : "inherit") {
   const client = new Client({ name: "bonsai-verifier", version: "1" });
-  const env = { ...Object.fromEntries(["PATH", "QEMU", "ACCEL", "KERNEL", "QEMU_ARCH"]
+  const env = { ...Object.fromEntries(["PATH", "QEMU", "ACCEL", "KERNEL", "BONSAI_TRUSTED_FIXTURE", "QEMU_ARCH"]
     .filter(key => process.env[key]).map(key => [key, process.env[key]])), ...options };
   const transport = process.env.DIRECT_SDK === "1" ? directTransport(codec, env, stderr==="pipe") : new StdioClientTransport({
     stderr,

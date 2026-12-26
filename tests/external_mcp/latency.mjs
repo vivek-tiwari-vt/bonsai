@@ -25,7 +25,10 @@ async function boot(kind, round) {
   const args = fixed
     ? readFileSync("tests/boot_bench/hvf.args","utf8").trimEnd().split("\n").map(a=>a.replace("@ROOT@",()=>image))
     : ["tests/boot_bench/qemu.sh"];
-  if (fixed) env.BONSAI_FOREGROUND = "1";
+  if (fixed) {
+    env.BONSAI_FOREGROUND = "1";
+    if (env.BONSAI_TRUSTED_FIXTURE === "1") args[args.length-1] += " bonsai.trusted_fixture=1";
+  }
   const vm = spawn(fixed ? env.QEMU : "/bin/sh", args, {env, stdio:["pipe","pipe","inherit"]});
   const exited = once(vm, "exit");
   try {

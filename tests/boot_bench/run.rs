@@ -85,6 +85,9 @@ fn probe(vm: &mut Child, start: Instant) -> Result<()> {
             if byte == b'\n' {
                 let line = log[..log.len() - 1].rsplit(|&b| b == b'\n').next().unwrap();
                 println!("{}", String::from_utf8_lossy(line).trim_end());
+                if line.starts_with(b"BONSAI_CPU_REJECTED") {
+                    return Err("guest CPU admission rejected".into());
+                }
             }
             if log.len() > 65536 {
                 return Err("excessive console output".into());
@@ -297,6 +300,11 @@ fn fixed_qemu() -> Option<Command> {
         .env("BONSAI_FOREGROUND", "1")
         .args(include_str!("hvf.args").lines().map(|arg| match arg {
             "build/kernel" => kernel.to_owned(),
+            _ if arg.starts_with("console=")
+                && env::var("BONSAI_TRUSTED_FIXTURE").as_deref() == Ok("1") =>
+            {
+                format!("{arg} bonsai.trusted_fixture=1")
+            }
             _ => arg.replace("@ROOT@", root),
         }));
     Some(command)

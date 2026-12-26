@@ -21,7 +21,13 @@ several drivers or clock changes, so use the per-call records for attribution.
 
 ## Checking a local guest
 
-Run `make ACCEL=hvf verify-guest-cpu` on Apple Silicon. For the serial-only guest use `BONSAI_HVF="$PWD/build/direct-hvf" make ACCEL=hvf verify-guest-cpu`. Each invocation stores one guest report in a private file under `build/`. Both profiles failed on the [tested Mac](security-best-practices-report.md). A successful guest check would cover only the CPU state visible to Linux inside that VM. Ordinary launches and functional tests remain available for trusted fixtures.
+Run `make ACCEL=hvf verify-guest-cpu` on Apple Silicon. For the serial-only guest use `BONSAI_HVF="$PWD/build/direct-hvf" make ACCEL=hvf verify-guest-cpu`. Each invocation stores one guest report in a private file under `build/`. Both profiles failed on the [tested Mac](security-best-practices-report.md) and now stop before services start. Use `make verify-arm-emulated` on an ARM64 builder to test admission and worker inheritance with QEMU TCG. Neither guest test qualifies the physical host. The explicit `BONSAI_TRUSTED_FIXTURE=1` exception is only for disposable functional tests and disqualifies a KVM run.
+
+## No-cost research access
+
+[CloudLab](https://www.cloudlab.us/files/cloudlab-overview.pdf#page=7) offers physical machines at no charge for research and education. Join an [approved project](https://docs.cloudlab.us/users.html) or apply if eligible to lead one. Request an exclusive raw node through the [single-PC Ubuntu profile](https://www.cloudlab.us/show-profile.php?profile=single-pc-ubuntu&project=PortalProfiles). Check [current availability and architecture](https://docs.cloudlab.us/hardware.html) before scheduling. Clemson lists GH200 for ARM64 and r6615 for x86-64. Neither inventory nor a reservation guarantees KVM access or compatible mitigation reports.
+
+On a fresh authorized node, check out the reviewed revision, install the prerequisites above and Podman, and follow the dedicated procedure below. Use an isolated machine without personal data, keep fixture mode unset and release the reservation after copying the report directory. If the preflight fails, retain the error and release the node. Do not relax the host checks. Standard [GitHub-hosted runners](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job) provide virtualized testing only.
 
 ## Dedicated machine
 

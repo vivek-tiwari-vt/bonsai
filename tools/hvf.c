@@ -28,6 +28,8 @@
 #define GIC 0x08000000
 #define REDIST 0x080a0000
 #define SERIAL_SPI 33
+#define BOOTARGS "console=ttyS0,115200 quiet root=/dev/ram0 rootfstype=squashfs ro init=/sbin/agentd " \
+                 "panic=-1 pty.legacy_count=0 bonsai.console=pipe bonsai.max_jobs=8 bonsai.nic=none"
 #define NODE(n) CHECK(fdt_begin_node(f, n))
 #define END() CHECK(fdt_end_node(f))
 #define STR(n, s) CHECK(fdt_property_string(f, n, s))
@@ -51,9 +53,8 @@ static void tree(void *f, size_t bytes) {
     NUM("#size-cells", 2);
     NUM("interrupt-parent", 1);
     NODE("chosen");
-    STR("bootargs",
-        "console=ttyS0,115200 quiet root=/dev/ram0 rootfstype=squashfs ro init=/sbin/agentd "
-        "panic=-1 pty.legacy_count=0 bonsai.console=pipe bonsai.max_jobs=8 bonsai.nic=none");
+    const char *fixture = getenv("BONSAI_TRUSTED_FIXTURE");
+    STR("bootargs", fixture && !strcmp(fixture, "1") ? BOOTARGS " bonsai.trusted_fixture=1" : BOOTARGS);
     CHECK(fdt_property_u64(f, "linux,initrd-start", ROOT));
     CHECK(fdt_property_u64(f, "linux,initrd-end", ROOT + bytes));
     CHECK(fdt_property(f, "rng-seed", seed, 56));
@@ -270,7 +271,7 @@ int main(int argc, char **argv) {
     CHECK(pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0));
     uint8_t *mem = mmap(NULL, SIZE, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
     if (mem == MAP_FAILED) err(1, "mmap");
-    // Prepare both images and the device tree during VM and interrupt setup.
+    // Prepare images and the device tree during VM, GIC and vCPU setup.
     // Unvalidated RAM stays unmapped until the loader has finished.
     struct images images = {mem, argv[1], argv[2]};
     pthread_t loader;
@@ -281,8 +282,6 @@ int main(int argc, char **argv) {
     CHECK(hv_gic_config_set_redistributor_base(gic, REDIST));
     CHECK(hv_gic_create(gic));
     os_release(gic);
-    CHECK(pthread_join(loader, NULL));
-    CHECK(hv_vm_map(mem, RAM, SIZE, HV_MEMORY_READ | HV_MEMORY_WRITE | HV_MEMORY_EXEC));
     hv_vcpu_t cpu;
     hv_vcpu_exit_t *state;
     CHECK(hv_vcpu_create(&cpu, &state, NULL));
@@ -290,6 +289,8 @@ int main(int argc, char **argv) {
     CHECK(hv_vcpu_set_reg(cpu, HV_REG_PC, RAM));
     CHECK(hv_vcpu_set_reg(cpu, HV_REG_CPSR, 0x3c5));
     CHECK(hv_vcpu_set_reg(cpu, HV_REG_X0, DTB));
+    CHECK(pthread_join(loader, NULL));
+    CHECK(hv_vm_map(mem, RAM, SIZE, HV_MEMORY_READ | HV_MEMORY_WRITE | HV_MEMORY_EXEC));
     pthread_t reader_thread;
     CHECK(pthread_create(&reader_thread, NULL, reader, NULL));
     marker("BONSAI_VMM_INIT");

@@ -1,4 +1,6 @@
 //! Agent OS guest init. Only guests without an external MCP bridge open a recovery shell.
+#[cfg(any(target_arch = "aarch64", test))]
+mod cpu;
 mod egress;
 mod guard;
 mod session;
@@ -60,6 +62,9 @@ fn setup() -> io::Result<bool> {
         fs::write(path, value)?;
     }
     mount(c"/sys", c"sysfs", restricted, c"")?;
+    let args = fs::read_to_string("/proc/cmdline")?;
+    #[cfg(target_arch = "aarch64")]
+    cpu::admit(&args).inspect_err(|err| eprintln!("BONSAI_CPU_REJECTED {err}"))?;
     mount(c"/sys/kernel/tracing", c"tracefs", restricted, c"")?;
     fs::create_dir_all("/dev/pts")?;
     mount(
@@ -81,7 +86,6 @@ fn setup() -> io::Result<bool> {
         c"mode=1777",
     )?;
     // Optional disks change the order of VirtIO block devices.
-    let args = fs::read_to_string("/proc/cmdline")?;
     let required = args
         .split_ascii_whitespace()
         .any(|arg| arg == "bonsai.workspace=required");

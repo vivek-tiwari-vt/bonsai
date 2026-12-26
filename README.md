@@ -4,7 +4,7 @@ Bonsai runs agent commands in disposable Linux workspaces. A static Rust init bo
 
 **Experimental software. Use a disposable VM with trusted operators.** Both the serial console and the MCP bridge grant operator control. The ARM launchers omit the network adapter. The x86 QEMU adapter is disconnected. No host directory is mounted in the guest. Workspaces and checkpoints vanish at power-off unless you attach a private workspace disk. Use a separate VM for each trust domain. The developer tools, model data, desktop and test harness are optional.
 
-[Benchmarks and methodology](docs/benchmarks/v12/README.md) · [Security checks and limits](docs/security-best-practices-report.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
+[ARM64 and load tests](docs/benchmarks/v13/README.md) · [Earlier benchmarks](docs/benchmarks/v12/README.md) · [Security checks and limits](docs/security-best-practices-report.md) · [Verification status](AGENTS.md) · [MCP tools](crates/mcp-sysbus/README.md) · [Desktop](rootfs/desktop/README.md) · [Developer research and open-source choices](docs/developer-research.md)
 
 ## Work with multiple agents
 
@@ -23,6 +23,8 @@ Bonsai runs agent commands in disposable Linux workspaces. A static Rust init bo
 Every isolated job inherits a syscall filter and closes extra descriptors on exec except for an explicitly granted sealed context file. PID 1 restricts kernel log and address access, unprivileged BPF and unsafe link operations before starting services. The trusted operator console, broker, editor and model controller have different privileges from jobs. Keep secrets off shared disks and review any output before using it.
 
 ## Boot
+
+ARM64 PID 1 checks CPU mitigations before opening the workspace, shell or MCP. Run `make verify-arm-emulated` to check the emulated CPU and store-bypass protection in PID 1 and a worker. Run `make ACCEL=hvf verify-guest-cpu` to check the local guest. The tested Apple Silicon profiles are denied by default. For disposable tests with synthetic inputs only, scope the exception to one command, for example `BONSAI_TRUSTED_FIXTURE=1 make ACCEL=hvf smoke`. Keep it unset for qualification. See [ARM verification and loaded boot measurements](docs/benchmarks/v13/README.md).
 
 Use Make and a running Podman installation on ARM64. The first build downloads the toolchain, a checksum-pinned Linux 6.12.123 archive and the Rust eBPF linker. Allow several GB of free space in the Podman machine. Run the large desktop and workstation builds sequentially on small machines. The build uses a named volume called `agent-os-cache` and writes the kernel and root image under `build/`.
 
@@ -179,7 +181,8 @@ Run the commands below with the selected host accelerator exported. `make verify
 | `make verify-kvm-runner` | Firecracker controller fixture. See [native measurements](docs/kvm.md) for hardware requirements |
 | `make verify-http` | Node HTTP client through a granted Unix socket and policy denials |
 | `make verify-compact verify-calibration` | Compact MCP response and a paired desktop token estimate |
-| `make ACCEL=hvf verify-guest-cpu` | Read guest CPU mitigations. The tested Mac profiles fail this check. Restrict them to trusted workloads. |
+| `make verify-arm-emulated` | Check CPU admission on emulated ARM64 and confirm a worker inherits store-bypass protection after exec |
+| `make ACCEL=hvf verify-guest-cpu` | Require guest CPU mitigations. The tested Mac profiles stop before workspace attachment and services. |
 | `make verify-firecracker-nested` | Firecracker branch and restore in emulated ARM64 KVM. Use `make verify-firecracker` on [native ARM64 or x86_64 Linux KVM](docs/kvm.md) |
 | `make benchmark-firecracker-dedicated` | Check the dedicated Linux host and run 300 boots, 60 restores, guest isolation and rewind. Review [KVM prerequisites](docs/kvm.md#dedicated-machine) |
 | `make verify-codex stress-codex` | ARM64 standalone Codex CLI and offline app-server concurrency using the high-capacity image |

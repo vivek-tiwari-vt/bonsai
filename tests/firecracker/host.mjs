@@ -28,6 +28,9 @@ export function requireMitigations(cpu, states, dedicated=false, layer="host") {
 }
 
 export function checkGuest(log,cpu="x64",dedicated=false) {
+  if (/BONSAI_(TRUSTED_FIXTURE|CPU_REJECTED)/.test(log)) {
+    throw Error("Fixture or rejected guest cannot qualify");
+  }
   const states=Object.create(null);
   // A nested serial console can add a second CR before each LF.
   for (const line of log.split(/\r{0,2}\n/)) {
@@ -75,6 +78,7 @@ export function requireDedicated(cpu,evidence) {
 }
 
 export function checkHost(dedicated=false) {
+  if (process.env.BONSAI_TRUSTED_FIXTURE==="1") throw Error("Fixture mode cannot qualify KVM");
   if (process.platform!=="linux" || !["x64","arm64"].includes(process.arch) ||
       !statSync("/dev/kvm",{throwIfNoEntry:false})?.isCharacterDevice()) {
     throw Error("Expected a Linux ARM64 or x86_64 host with /dev/kvm");

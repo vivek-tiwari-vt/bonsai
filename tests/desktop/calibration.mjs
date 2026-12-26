@@ -14,7 +14,7 @@ try {
   copyFileSync("build/desktop.squashfs", image, constants.COPYFILE_FICLONE);
   const { PATH, QEMU, ACCEL } = process.env;
   vm = spawn("/bin/sh", ["tests/boot_bench/qemu.sh"], {
-    env: { PATH, QEMU, ACCEL, GUEST_RAM:"768M", DESKTOP_IMAGE:image },
+    env: { PATH, QEMU, ACCEL, BONSAI_TRUSTED_FIXTURE:process.env.BONSAI_TRUSTED_FIXTURE, GUEST_RAM:"768M", DESKTOP_IMAGE:image },
     stdio:["pipe","pipe","inherit"], timeout:60000,
   });
   for await (const chunk of vm.stdout) {

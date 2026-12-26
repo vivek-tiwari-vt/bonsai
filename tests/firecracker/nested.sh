@@ -40,7 +40,7 @@ mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 test -c /dev/kvm && echo 'KVM device present'
 uname -a
-FIRECRACKER=/bin/firecracker VM_FREEZER=/bin/vm-freezer KERNEL=/kernel ROOTFS_IMAGE=/base sh /run.sh || echo BONSAI_TEST_FAILED
+BONSAI_TRUSTED_FIXTURE=1 FIRECRACKER=/bin/firecracker VM_FREEZER=/bin/vm-freezer KERNEL=/kernel ROOTFS_IMAGE=/base sh /run.sh || echo BONSAI_TEST_FAILED
 poweroff -f
 INIT
 chmod 755 init bin/firecracker

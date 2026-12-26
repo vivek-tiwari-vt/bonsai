@@ -1,0 +1,38 @@
+
+HVF kernel, default policy
+BONSAI_CPU_REJECTED unsafe CPU state spectre_v2 Mitigation: CSV2, but not BHB
+boot 1/1 failed: guest CPU admission rejected
+Error: "1/1 boots failed"
+
+HVF workstation-kernel, default policy
+BONSAI_CPU_REJECTED unsafe CPU state spectre_v2 Mitigation: CSV2, but not BHB
+boot 1/1 failed: guest CPU admission rejected
+Error: "1/1 boots failed"
+
+HVF ram-kernel, default policy
+BONSAI_CPU_REJECTED unsafe CPU state spectre_v2 Mitigation: CSV2, but not BHB
+boot 1/1 failed: guest CPU admission rejected
+Error: "1/1 boots failed"
+
+QEMU TCG ARM64, default policy
+GUEST_CPU gather_data_sampling Not affected
+GUEST_CPU indirect_target_selection Not affected
+GUEST_CPU itlb_multihit Not affected
+GUEST_CPU l1tf Not affected
+GUEST_CPU mds Not affected
+GUEST_CPU meltdown Not affected
+GUEST_CPU mmio_stale_data Not affected
+GUEST_CPU reg_file_data_sampling Not affected
+GUEST_CPU retbleed Not affected
+GUEST_CPU spec_rstack_overflow Not affected
+GUEST_CPU spec_store_bypass Mitigation: Speculative Store Bypass disabled via prctl
+GUEST_CPU spectre_v1 Mitigation: __user pointer sanitization
+GUEST_CPU spectre_v2 Not affected
+GUEST_CPU srbds Not affected
+GUEST_CPU tsa Not affected
+GUEST_CPU tsx_async_abort Not affected
+GUEST_CPU vmscape Not affected
+Speculation_Store_Bypass:	thread force mitigated
+Speculation_Store_Bypass:	thread force mitigated
+AGENTOS_CPU_OK
+BONSAI_GUEST_CPU_OK
